@@ -109,13 +109,13 @@ export async function POST(request: NextRequest) {
     const hostingNode = instance.hostingNodeId
       ? await HostingNode.findById(instance.hostingNodeId).lean()
       : null;
+    const allocatedUri = decrypt(instance.encryptedConnectionUri);
     const connectionUri = buildStudioConnectionUri({
-      allocatedUri: decrypt(instance.encryptedConnectionUri),
+      allocatedUri,
       databaseName: connectionDatabaseName,
-      httpHost: instance.host,
-      httpPort: instance.port,
-      grpcHost: instance.grpcUrl || hostingNode?.grpcUrl,
-      grpcPort: instance.grpcPort || hostingNode?.grpcPort,
+      grpcHost: instance.grpcUrl || hostingNode?.grpcUrl || '',
+      grpcPort: instance.grpcPort || hostingNode?.grpcPort || 0,
+      grpcTls: hostingNode?.protocol === 'https' ? true : hostingNode?.protocol === 'http' ? false : undefined,
     });
 
     // The encrypted payload is authenticated, but the allocation and its

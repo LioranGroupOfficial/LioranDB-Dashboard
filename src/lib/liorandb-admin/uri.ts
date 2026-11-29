@@ -202,19 +202,16 @@ export function parseLioranDBConnectionUri(uri: string): ParsedLioranDBUri {
 }
 
 /**
- * Builds the explicit, canonical URI used by Studio from an allocated URI.
- * The allocated endpoint is HTTP unless the saved URI explicitly selects gRPC.
- * gRPC requires a separately verified gRPC hostname and port; this prevents an
- * HTTP allocation such as CX01 from being silently redirected to the wrong
- * transport or hostname.
+ * Builds the explicit, canonical gRPC URI used by Studio from an allocated URI.
+ * Studio is gRPC-only, so the endpoint must come from the verified gRPC
+ * allocation fields rather than the saved HTTP/fallback endpoint.
  */
 export function buildStudioConnectionUri(options: {
   allocatedUri: string;
   databaseName: string;
-  httpHost?: string;
-  httpPort?: number;
-  grpcHost?: string;
-  grpcPort?: number;
+  grpcHost: string;
+  grpcPort: number;
+  grpcTls?: boolean;
 }): string {
   const parsed = parseLioranDBConnectionUri(options.allocatedUri);
   const credentials = `${parsed.username || ''}${parsed.password || ''}`;
@@ -228,15 +225,17 @@ export function buildStudioConnectionUri(options: {
     throw new Error('Missing LioranDB credentials.');
   }
 
-  const useGrpc = parsed.scheme === 'grpc' || parsed.transport === 'grpc';
-  const host = useGrpc ? options.grpcHost?.trim() : options.httpHost?.trim() || parsed.host;
-  const port = useGrpc ? options.grpcPort : options.httpPort || parsed.port;
-  if (!host || !port) {
-    throw new Error(useGrpc ? 'Verified gRPC endpoint is unavailable.' : 'Verified HTTP endpoint is unavailable.');
+  const host = options.grpcHost.trim();
+  const port = options.grpcPort;
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('Verified gRPC endpoint is unavailable.');
   }
 
   const rawUrl = new URL(parsed.raw);
-  const tls = parsed.tls ?? ['https', 'liorandb+https'].includes(parsed.scheme);
+  const tls = parsed.tls ?? options.grpcTls;
+  if (tls === undefined) {
+    throw new Error('Verified gRPC TLS configuration is unavailable.');
+  }
   return buildLioranDBConnectionUri({
     scheme: 'liorandb',
     username: parsed.username,
@@ -247,7 +246,7 @@ export function buildStudioConnectionUri(options: {
     port,
     databaseName: options.databaseName,
     tls,
-    transport: useGrpc ? 'grpc' : 'http',
+    transport: 'grpc',
     allowHttpFallback: false,
     appName: parsed.appName,
     authSource: parsed.authSource,
