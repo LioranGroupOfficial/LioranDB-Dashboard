@@ -37,6 +37,10 @@ export interface LioranDBConnectionUriOptions {
   appName?: string;
   authSource?: string;
   options?: Record<string, string | number | boolean>;
+  /** Already encoded user-info from an existing URI. Server-side use only. */
+  encodedUsername?: string;
+  /** Already encoded user-info from an existing URI. Server-side use only. */
+  encodedPassword?: string;
 }
 
 export interface ParsedLioranDBUri {
@@ -68,11 +72,19 @@ export function buildLioranDBConnectionUri(options: LioranDBConnectionUriOptions
   host = host.split('/')[0].split('?')[0];
 
   let port = options.port;
-  if (host.includes(':') && !host.startsWith('[')) {
-    const [h, p] = host.split(':');
-    host = h;
-    if (!port) {
-      port = parseInt(p, 10);
+  if (host.startsWith('[')) {
+    const closingBracket = host.indexOf(']');
+    if (closingBracket < 0) throw new Error('Invalid LioranDB hostname.');
+    const bracketPort = host.slice(closingBracket + 1);
+    host = host.slice(1, closingBracket);
+    if (!port && bracketPort.startsWith(':')) {
+      port = Number.parseInt(bracketPort.slice(1), 10);
+    }
+  } else if (host.split(':').length === 2) {
+    const [hostPart, portPart] = host.split(':');
+    if (/^\d+$/.test(portPart)) {
+      host = hostPart;
+      if (!port) port = Number.parseInt(portPart, 10);
     }
   }
 
@@ -81,14 +93,17 @@ export function buildLioranDBConnectionUri(options: LioranDBConnectionUriOptions
     host = `[${host}]`;
   }
 
-  const normalizedPort = port && port > 0 ? port : 27018;
+  const normalizedPort = port === undefined ? 27018 : port;
+  if (!Number.isInteger(normalizedPort) || normalizedPort < 1 || normalizedPort > 65535) {
+    throw new Error('Invalid LioranDB port.');
+  }
   const rawDb = options.databaseName || options.database || 'default';
   const database = rawDb.replace(/^\/+/, '').trim() || 'default';
 
   let userInfo = '';
   if (options.username && options.password !== undefined) {
-    const encodedUser = rfc3986Encode(options.username);
-    const encodedPass = rfc3986Encode(options.password);
+    const encodedUser = options.encodedUsername || rfc3986Encode(options.username);
+    const encodedPass = options.encodedPassword || rfc3986Encode(options.password);
     userInfo = `${encodedUser}:${encodedPass}@`;
   }
 
@@ -184,6 +199,59 @@ export function parseLioranDBConnectionUri(uri: string): ParsedLioranDBUri {
     options: optionsMap,
     raw: uri,
   };
+}
+
+/**
+ * Builds the explicit, canonical URI used by Studio from an allocated URI.
+ * The allocated endpoint is HTTP unless the saved URI explicitly selects gRPC.
+ * gRPC requires a separately verified gRPC hostname and port; this prevents an
+ * HTTP allocation such as CX01 from being silently redirected to the wrong
+ * transport or hostname.
+ */
+export function buildStudioConnectionUri(options: {
+  allocatedUri: string;
+  databaseName: string;
+  httpHost?: string;
+  httpPort?: number;
+  grpcHost?: string;
+  grpcPort?: number;
+}): string {
+  const parsed = parseLioranDBConnectionUri(options.allocatedUri);
+  const credentials = `${parsed.username || ''}${parsed.password || ''}`;
+  if (
+    !parsed.username ||
+    parsed.password === undefined ||
+    /[<>]|\$\{|[•—●]/.test(credentials) ||
+    /^\*+$/.test(parsed.password) ||
+    /^(?:REPLACE_WITH_.*|YOUR_PASSWORD|REDACTED)$/i.test(parsed.password)
+  ) {
+    throw new Error('Missing LioranDB credentials.');
+  }
+
+  const useGrpc = parsed.scheme === 'grpc' || parsed.transport === 'grpc';
+  const host = useGrpc ? options.grpcHost?.trim() : options.httpHost?.trim() || parsed.host;
+  const port = useGrpc ? options.grpcPort : options.httpPort || parsed.port;
+  if (!host || !port) {
+    throw new Error(useGrpc ? 'Verified gRPC endpoint is unavailable.' : 'Verified HTTP endpoint is unavailable.');
+  }
+
+  const rawUrl = new URL(parsed.raw);
+  const tls = parsed.tls ?? ['https', 'liorandb+https'].includes(parsed.scheme);
+  return buildLioranDBConnectionUri({
+    scheme: 'liorandb',
+    username: parsed.username,
+    password: parsed.password,
+    encodedUsername: rawUrl.username,
+    encodedPassword: rawUrl.password,
+    host,
+    port,
+    databaseName: options.databaseName,
+    tls,
+    transport: useGrpc ? 'grpc' : 'http',
+    allowHttpFallback: false,
+    appName: parsed.appName,
+    authSource: parsed.authSource,
+  });
 }
 
 /**

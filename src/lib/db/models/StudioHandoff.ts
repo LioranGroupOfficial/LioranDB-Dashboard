@@ -4,6 +4,7 @@ export interface IStudioHandoff extends Document {
   _id: Types.ObjectId;
   customerId: Types.ObjectId;
   instanceId: Types.ObjectId;
+  /** SHA-256 of the legacy token or the encrypted handoff JWE's jti. */
   tokenHash: string;
   expiresAt: Date;
   usedAt?: Date;

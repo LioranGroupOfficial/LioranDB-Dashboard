@@ -4,6 +4,19 @@ import { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { studioHandoffUnavailableReason, type DatabaseConnection } from '@/lib/database-connection';
 
+function sanitizeLaunchError(value: unknown): string {
+  const message = typeof value === 'string' ? value.trim() : '';
+  if (
+    !message ||
+    message.length > 180 ||
+    /[\u0000-\u001f\u007f]/.test(message) ||
+    /(?:liorandb:\/\/|https?:\/\/|password|credential|secret|token|uri=)/i.test(message)
+  ) {
+    return 'Unable to open Studio. Please try again.';
+  }
+  return message;
+}
+
 export default function OpenStudioButton({ db, className = '' }: { db: DatabaseConnection; className?: string }) {
   const unavailableReason = studioHandoffUnavailableReason(db);
   const [opening, setOpening] = useState(false);
@@ -21,16 +34,16 @@ export default function OpenStudioButton({ db, className = '' }: { db: DatabaseC
         cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
-      const data = await response.json().catch(() => null) as { url?: unknown; error?: unknown } | null;
+      const data = await response.json().catch(() => null) as { url?: unknown; error?: unknown; message?: unknown } | null;
       if (!response.ok || typeof data?.url !== 'string') {
-        throw new Error(typeof data?.error === 'string' ? data.error : 'Studio handoff failed.');
+        throw new Error(sanitizeLaunchError(data?.message || data?.error || 'Studio handoff failed.'));
       }
       if (!studioWindow) throw new Error('Please allow pop-ups to open Studio.');
       studioWindow.opener = null;
       studioWindow.location.replace(data.url);
     } catch (error) {
       studioWindow?.close();
-      setLaunchError(error instanceof Error ? error.message : 'Studio handoff failed.');
+      setLaunchError(sanitizeLaunchError(error instanceof Error ? error.message : 'Studio handoff failed.'));
     } finally {
       setOpening(false);
     }

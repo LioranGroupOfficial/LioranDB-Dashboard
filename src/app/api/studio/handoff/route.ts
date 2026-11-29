@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectToDatabase, ManagedDatabase, StudioHandoff } from '@/lib/db';
+import { connectToDatabase, HostingNode, ManagedDatabase, StudioHandoff } from '@/lib/db';
 import { decrypt, sha256 } from '@/lib/crypto';
-import { buildLioranDBConnectionUri, parseLioranDBConnectionUri } from '@/lib/liorandb-admin/uri';
+import { buildStudioConnectionUri } from '@/lib/liorandb-admin/uri';
 import { getOwnedSharedTenant } from '@/lib/services/shared-hosting.service';
 import { getSharedTenantLogicalDatabaseName } from '@/lib/liorandb-admin/shared-hosting';
+import { decryptStudioHandoff, type StudioHandoffPayload } from '@/lib/server/studio-handoff';
 
 const STUDIO_ORIGIN = 'https://studio.liorandb.com';
+const SECURITY_HEADERS = {
+  'Cache-Control': 'no-store',
+  'Referrer-Policy': 'no-referrer',
+};
 
 function corsHeaders(request: NextRequest): HeadersInit {
   const origin = request.headers.get('origin');
@@ -15,6 +20,7 @@ function corsHeaders(request: NextRequest): HeadersInit {
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
+    ...SECURITY_HEADERS,
   };
 }
 
@@ -32,20 +38,42 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = await request.json().catch(() => null) as { token?: unknown } | null;
-    const token = typeof body?.token === 'string' ? body.token : '';
-    if (!/^[a-f0-9]{64}$/i.test(token)) {
+    const body = await request.json().catch(() => null) as { token?: unknown; handoff?: unknown } | null;
+    const suppliedHandoff = typeof body?.handoff === 'string'
+      ? body.handoff
+      : typeof body?.token === 'string'
+        ? body.token
+        : '';
+    const isLegacyToken = /^[a-f0-9]{64}$/i.test(suppliedHandoff);
+    let payload: StudioHandoffPayload | null = null;
+    let tokenHash = '';
+    if (isLegacyToken) {
+      tokenHash = sha256(suppliedHandoff);
+    } else {
+      payload = await decryptStudioHandoff(suppliedHandoff);
+      tokenHash = sha256(payload.jti);
+    }
+    if (!tokenHash) {
       return NextResponse.json({ error: 'Invalid or expired Studio handoff.' }, { status: 401, headers });
     }
 
     await connectToDatabase();
     const now = new Date();
-    const handoff = await StudioHandoff.findOneAndUpdate(
-      { tokenHash: sha256(token), usedAt: { $exists: false }, expiresAt: { $gt: now } },
+    // updateOne is a single conditional storage mutation. Only the request
+    // that changes usedAt from absent to present may redeem the ticket.
+    const redemption = await StudioHandoff.updateOne(
+      { tokenHash, usedAt: { $exists: false }, expiresAt: { $gt: now } },
       { $set: { usedAt: now } },
-      { returnDocument: 'after' },
     );
-    if (!handoff) {
+    if (redemption.matchedCount !== 1) {
+      return NextResponse.json({ error: 'Invalid or expired Studio handoff.' }, { status: 401, headers });
+    }
+    const handoff = await StudioHandoff.findOne({ tokenHash }).lean();
+    if (!handoff || (payload && (
+      payload.customerId !== handoff.customerId.toString() ||
+      payload.instanceId !== handoff.instanceId.toString() ||
+      payload.exp !== Math.floor(new Date(handoff.expiresAt).getTime() / 1000)
+    ))) {
       return NextResponse.json({ error: 'Invalid or expired Studio handoff.' }, { status: 401, headers });
     }
 
@@ -58,13 +86,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'The database connection is no longer available.' }, { status: 409, headers });
     }
 
-    let connectionDatabaseName = instance.databaseName;
+    let connectionDatabaseName = instance.databaseName?.trim();
+    let ownedTenant: Awaited<ReturnType<typeof getOwnedSharedTenant>> | undefined;
     if (instance.planId === 'free' || instance.type === 'shared') {
       const sharedTenantId = instance.sharedTenantId || instance.providerDeploymentId;
       if (!sharedTenantId) {
         return NextResponse.json({ error: 'The shared tenant connection is no longer available.' }, { status: 409, headers });
       }
-      const ownedTenant = await getOwnedSharedTenant(instance.customerId.toString(), sharedTenantId, false);
+      ownedTenant = await getOwnedSharedTenant(instance.customerId.toString(), sharedTenantId, false);
       if (!['ACTIVE', 'QUOTA_EXCEEDED'].includes(ownedTenant.tenant.status)) {
         return NextResponse.json({ error: 'The shared allocation is not active.' }, { status: 409, headers });
       }
@@ -77,26 +106,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'The database connection is no longer available.' }, { status: 409, headers });
     }
 
-    const parsed = parseLioranDBConnectionUri(decrypt(instance.encryptedConnectionUri));
-    if (!parsed.username || parsed.password === undefined) {
-      return NextResponse.json({ error: 'The database connection is no longer available.' }, { status: 409, headers });
-    }
-
-    // Rebuild the path from the Dashboard allocation record. A path is context,
-    // not authorization; Rust still enforces tenant ownership at connection time.
-    const connectionUri = buildLioranDBConnectionUri({
-      scheme: parsed.scheme,
-      username: parsed.username,
-      password: parsed.password,
-      host: instance.host || parsed.host,
-      port: instance.port || parsed.port,
-      database: connectionDatabaseName,
-      tls: parsed.tls,
-      transport: parsed.transport,
-      allowHttpFallback: parsed.allowHttpFallback,
-      appName: parsed.appName,
-      authSource: parsed.authSource,
+    const hostingNode = instance.hostingNodeId
+      ? await HostingNode.findById(instance.hostingNodeId).lean()
+      : null;
+    const connectionUri = buildStudioConnectionUri({
+      allocatedUri: decrypt(instance.encryptedConnectionUri),
+      databaseName: connectionDatabaseName,
+      httpHost: instance.host,
+      httpPort: instance.port,
+      grpcHost: instance.grpcUrl || hostingNode?.grpcUrl,
+      grpcPort: instance.grpcPort || hostingNode?.grpcPort,
     });
+
+    // The encrypted payload is authenticated, but the allocation and its
+    // credentials may have changed since issuance. Refuse a stale ticket
+    // rather than returning a URI different from the one Studio received.
+    if (payload && (
+      payload.databaseName !== connectionDatabaseName ||
+      payload.connectionUri !== connectionUri
+    )) {
+      return NextResponse.json({ error: 'The database connection has changed. Please reopen Studio.' }, { status: 409, headers });
+    }
 
     return NextResponse.json(
       { connectionUri, databaseName: connectionDatabaseName, instanceId: instance._id.toString() },

@@ -54,10 +54,12 @@ export function getRootConnectionUri(
     // username/password are already percent-encoded. Preserve them without encoding again.
     // The optional database name is authoritative for the allocation and is encoded as
     // one URI path segment so names such as "app_data/main" remain unambiguous.
+    // Keep the stored transport/TLS options: changing them here can turn a working
+    // HTTP allocation into an unverified gRPC connection.
     const database = databaseName?.trim();
     if (database && /[\s\u0000-\u001f\u007f?#]/.test(database)) return null;
     const databasePath = database ? encodeURIComponent(database) : '';
-    return `liorandb://${parsed.username}:${parsed.password}@${hostname}:${connectionPort}/${databasePath}`;
+    return `liorandb://${parsed.username}:${parsed.password}@${hostname}:${connectionPort}/${databasePath}${parsed.search}`;
   } catch {
     return null;
   }
