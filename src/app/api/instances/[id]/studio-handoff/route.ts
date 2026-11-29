@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAccountVerifiedUserAPI } from '@/lib/auth/guards';
-import { connectToDatabase, HostingNode, ManagedDatabase, StudioHandoff } from '@/lib/db';
-import { decrypt, sha256 } from '@/lib/crypto';
+import { connectToDatabase, HostingNode, ManagedDatabase } from '@/lib/db';
+import { decrypt } from '@/lib/crypto';
 import { createApiError } from '@/lib/errors';
 import { buildStudioConnectionUri } from '@/lib/liorandb-admin/uri';
 import { getOwnedSharedTenant } from '@/lib/services/shared-hosting.service';
-import { encryptStudioHandoff } from '@/lib/server/studio-handoff';
 import { getSharedTenantLogicalDatabaseName } from '@/lib/liorandb-admin/shared-hosting';
 
 const STUDIO_URL = 'https://studio.liorandb.com/';
@@ -80,27 +79,11 @@ export async function POST(
       authenticationHost: instance.dbUrl || hostingNode?.dbUrl || '',
       authenticationPort: instance.dbPort || hostingNode?.port || 0,
     });
-    const handoff = await encryptStudioHandoff({
-      customerId: instance.customerId.toString(),
-      instanceId: instance._id.toString(),
-      databaseName,
-      connectionUri,
-    });
-
-    await StudioHandoff.create({
-      customerId: instance.customerId,
-      instanceId: instance._id,
-      // tokenHash remains the rollout-compatible field; new records contain
-      // SHA-256(jti), never the plaintext JWE or connection URI.
-      tokenHash: sha256(handoff.payload.jti),
-      expiresAt: handoff.expiresAt,
-      createdAt: new Date(),
-    });
-
     const studioUrl = new URL(STUDIO_URL);
-    studioUrl.searchParams.set('handoff', handoff.token);
+    studioUrl.searchParams.set('uri', connectionUri);
+    studioUrl.searchParams.set('databaseName', databaseName);
 
-    return json({ url: studioUrl.toString(), expiresAt: handoff.expiresAt.toISOString() });
+    return json({ url: studioUrl.toString() });
   } catch (error: unknown) {
     return secureApiError(error);
   }
