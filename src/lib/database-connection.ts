@@ -13,7 +13,7 @@ export function getFullConnectionUri(uri: string | null): string | null {
     decodeURIComponent(parsed.pathname);
     if (!parsed.hostname || !username || !password || parsed.port === '0') return null;
     // A stored template or display mask is never a usable credential.
-    if (/[<>]|\$\{|[•●]/.test(username + password) || /^\*+$/.test(password) || /^(?:REPLACE_WITH_.*|YOUR_PASSWORD|REDACTED)$/i.test(password)) {
+    if (/[<>]|\$\{|[\u2022\u2014\u25cf]/.test(username + password) || /^\*+$/.test(password) || /^(?:REPLACE_WITH_.*|YOUR_PASSWORD|REDACTED)$/i.test(password)) {
       return null;
     }
 

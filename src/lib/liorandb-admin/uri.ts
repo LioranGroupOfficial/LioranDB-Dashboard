@@ -221,7 +221,7 @@ export function buildStudioConnectionUri(options: {
   if (
     !parsed.username ||
     parsed.password === undefined ||
-    /[<>]|\$\{|[•—●]/.test(credentials) ||
+    /[<>]|\$\{|[\u2022\u2014\u25cf]/.test(credentials) ||
     /^\*+$/.test(parsed.password) ||
     /^(?:REPLACE_WITH_.*|YOUR_PASSWORD|REDACTED)$/i.test(parsed.password)
   ) {
