@@ -201,8 +201,8 @@ export function parseLioranDBConnectionUri(uri: string): ParsedLioranDBUri {
 export function buildStudioConnectionUri(options: {
   allocatedUri: string;
   databaseName: string;
-  grpcHost: string;
-  grpcPort: number;
+  authenticationHost: string;
+  authenticationPort: number;
 }): string {
   const parsed = parseLioranDBConnectionUri(options.allocatedUri);
   if (!options.databaseName.trim()) {
@@ -219,10 +219,10 @@ export function buildStudioConnectionUri(options: {
     throw new Error('Missing LioranDB credentials.');
   }
 
-  const host = options.grpcHost.trim();
-  const port = options.grpcPort;
+  const host = options.authenticationHost.trim();
+  const port = options.authenticationPort;
   if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error('Verified gRPC endpoint is unavailable.');
+    throw new Error('Verified authentication endpoint is unavailable.');
   }
 
   const rawUrl = new URL(parsed.raw);

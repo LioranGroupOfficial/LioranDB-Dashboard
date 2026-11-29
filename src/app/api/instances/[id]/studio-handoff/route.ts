@@ -77,8 +77,8 @@ export async function POST(
     const connectionUri = buildStudioConnectionUri({
       allocatedUri,
       databaseName,
-      grpcHost: instance.grpcUrl || hostingNode?.grpcUrl || '',
-      grpcPort: instance.grpcPort || hostingNode?.grpcPort || 0,
+      authenticationHost: instance.dbUrl || hostingNode?.dbUrl || '',
+      authenticationPort: instance.dbPort || hostingNode?.port || 0,
     });
     const handoff = await encryptStudioHandoff({
       customerId: instance.customerId.toString(),

@@ -113,8 +113,8 @@ export async function POST(request: NextRequest) {
     const connectionUri = buildStudioConnectionUri({
       allocatedUri,
       databaseName: connectionDatabaseName,
-      grpcHost: instance.grpcUrl || hostingNode?.grpcUrl || '',
-      grpcPort: instance.grpcPort || hostingNode?.grpcPort || 0,
+      authenticationHost: instance.dbUrl || hostingNode?.dbUrl || '',
+      authenticationPort: instance.dbPort || hostingNode?.port || 0,
     });
 
     // The encrypted payload is authenticated, but the allocation and its
