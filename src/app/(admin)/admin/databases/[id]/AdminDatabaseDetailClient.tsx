@@ -29,6 +29,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { formatPaiseToRupees } from '@/lib/plans';
+import { buildLioranDBConnectionUri } from '@/lib/liorandb-admin/uri';
 
 export interface DatabaseDetailData {
   _id: string;
@@ -101,6 +102,10 @@ export interface DatabaseDetailData {
 
 interface Props {
   initialData: DatabaseDetailData;
+}
+
+function adminConnectionUri(username: string, password: string, host: string, port: number): string {
+  return buildLioranDBConnectionUri({ username, password, host, port });
 }
 
 export default function AdminDatabaseDetailClient({ initialData }: Props) {
@@ -210,7 +215,7 @@ export default function AdminDatabaseDetailClient({ initialData }: Props) {
         subtitle: `Database user '${resData.user.username}' created with role '${resData.user.role}'.`,
         username: resData.user.username,
         password: resData.user.generatedPassword,
-        connectionDetails: `liorandb://${resData.user.username}:${resData.user.generatedPassword}@${data.host}:${data.port}/${data.databaseName}`,
+        connectionDetails: adminConnectionUri(resData.user.username, resData.user.generatedPassword, data.host, data.port),
       });
 
       await refreshData();
@@ -242,7 +247,7 @@ export default function AdminDatabaseDetailClient({ initialData }: Props) {
         subtitle: `New password generated for '${username}'. Previous credentials are immediately invalidated.`,
         username: resData.username,
         password: resData.newGeneratedPassword,
-        connectionDetails: `liorandb://${resData.username}:${resData.newGeneratedPassword}@${data.host}:${data.port}/${data.databaseName}`,
+        connectionDetails: adminConnectionUri(resData.username, resData.newGeneratedPassword, data.host, data.port),
       });
 
       await refreshData();
@@ -317,7 +322,7 @@ export default function AdminDatabaseDetailClient({ initialData }: Props) {
         subtitle: `Root/bootstrap database credential for '${resData.rootUsername}' has been rotated.`,
         username: resData.rootUsername,
         password: resData.newGeneratedPassword,
-        connectionDetails: `liorandb://${resData.rootUsername}:${resData.newGeneratedPassword}@${data.host}:${data.port}/${data.databaseName}`,
+        connectionDetails: adminConnectionUri(resData.rootUsername, resData.newGeneratedPassword, data.host, data.port),
       });
 
       await refreshData();
@@ -419,7 +424,7 @@ export default function AdminDatabaseDetailClient({ initialData }: Props) {
         subtitle: `Instance '${data.name}' was safely wiped and re-initialized with a clean database state and new root credential.`,
         username: resData.rootUsername,
         password: resData.newGeneratedRootPassword,
-        connectionDetails: `liorandb://${resData.rootUsername}:${resData.newGeneratedRootPassword}@${data.host}:${data.port}/${data.databaseName}`,
+        connectionDetails: adminConnectionUri(resData.rootUsername, resData.newGeneratedRootPassword, data.host, data.port),
       });
 
       await refreshData();
@@ -456,7 +461,7 @@ export default function AdminDatabaseDetailClient({ initialData }: Props) {
     }
   }
 
-  const connectionUri = `liorandb://${data.rootUsername || 'admin'}:••••••••@${data.host}:${data.port}/${data.databaseName}`;
+  const connectionUri = adminConnectionUri(data.rootUsername || 'admin', '••••••••', data.host, data.port);
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-16">

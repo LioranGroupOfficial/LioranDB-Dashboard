@@ -1,14 +1,15 @@
 /**
  * Native LioranDB Connection URI Generator & Parser
  *
- * Implements the official @liorandb/driver native connection scheme:
- *   liorandb://username:password@host:port/database
+ * Implements the Dashboard's canonical @liorandb/driver connection scheme:
+ *   liorandb://username:password@host:port/
  *
  * Also supports:
  *   liorandb+http://, liorandb+https://, http://, https://, grpc://
  *
- * Handles RFC-3986 percent-encoding for usernames, passwords, and database names
- * containing special characters (@, :, /, ?, #, %, &, etc.).
+ * Handles RFC-3986 percent-encoding for usernames and passwords containing
+ * special characters (@, :, /, ?, #, %, &, etc.). Database names are carried
+ * separately as allocation metadata.
  */
 
 export type LioranDBScheme =
@@ -61,10 +62,11 @@ export interface ParsedLioranDBUri {
 }
 
 /**
- * Builds a canonical native LioranDB connection URI with strict percent-encoding.
+ * Builds the single canonical minimal LioranDB connection URI. Legacy options
+ * remain accepted by callers but are intentionally not emitted.
  */
 export function buildLioranDBConnectionUri(options: LioranDBConnectionUriOptions): string {
-  const scheme = options.scheme || 'liorandb';
+  const scheme = 'liorandb';
   let host = (options.host || '127.0.0.1').trim();
 
   // Strip any leading protocol accidentally passed in host
@@ -97,9 +99,6 @@ export function buildLioranDBConnectionUri(options: LioranDBConnectionUriOptions
   if (!Number.isInteger(normalizedPort) || normalizedPort < 1 || normalizedPort > 65535) {
     throw new Error('Invalid LioranDB port.');
   }
-  const rawDb = options.databaseName || options.database || 'default';
-  const database = rawDb.replace(/^\/+/, '').trim() || 'default';
-
   let userInfo = '';
   if (options.username && options.password !== undefined) {
     const encodedUser = options.encodedUsername || rfc3986Encode(options.username);
@@ -107,35 +106,28 @@ export function buildLioranDBConnectionUri(options: LioranDBConnectionUriOptions
     userInfo = `${encodedUser}:${encodedPass}@`;
   }
 
-  const queryParams = new URLSearchParams();
-  if (options.tls !== undefined) {
-    queryParams.set('tls', options.tls ? 'true' : 'false');
-  }
-  if (options.transport) {
-    queryParams.set('transport', options.transport);
-  }
-  if (options.allowHttpFallback !== undefined) {
-    queryParams.set('allowHttpFallback', options.allowHttpFallback ? 'true' : 'false');
-  }
-  if (options.appName) {
-    queryParams.set('appName', options.appName);
-  }
-  if (options.authSource) {
-    queryParams.set('authSource', options.authSource);
-  }
+  return `${scheme}://${userInfo}${host}:${normalizedPort}/`;
+}
 
-  if (options.options) {
-    for (const [key, val] of Object.entries(options.options)) {
-      if (val !== undefined) {
-        queryParams.set(key, String(val));
-      }
-    }
+/** Normalize any supported stored URI into the Dashboard's minimal form. */
+export function canonicalizeLioranDBConnectionUri(
+  uri: string,
+  hostOverride?: string,
+  portOverride?: number,
+): string {
+  const parsed = parseLioranDBConnectionUri(uri);
+  if (!parsed.username || parsed.password === undefined) {
+    throw new Error('LioranDB credentials are unavailable.');
   }
-
-  const queryString = queryParams.toString();
-  const querySuffix = queryString ? `?${queryString}` : '';
-
-  return `${scheme}://${userInfo}${host}:${normalizedPort}/${rfc3986Encode(database)}${querySuffix}`;
+  const rawUrl = new URL(parsed.raw);
+  return buildLioranDBConnectionUri({
+    username: parsed.username,
+    password: parsed.password,
+    encodedUsername: rawUrl.username,
+    encodedPassword: rawUrl.password,
+    host: hostOverride?.trim() || parsed.host,
+    port: portOverride || parsed.port,
+  });
 }
 
 /**
@@ -211,9 +203,11 @@ export function buildStudioConnectionUri(options: {
   databaseName: string;
   grpcHost: string;
   grpcPort: number;
-  grpcTls?: boolean;
 }): string {
   const parsed = parseLioranDBConnectionUri(options.allocatedUri);
+  if (!options.databaseName.trim()) {
+    throw new Error('Database name is unavailable.');
+  }
   const credentials = `${parsed.username || ''}${parsed.password || ''}`;
   if (
     !parsed.username ||
@@ -232,10 +226,6 @@ export function buildStudioConnectionUri(options: {
   }
 
   const rawUrl = new URL(parsed.raw);
-  const tls = parsed.tls ?? options.grpcTls;
-  if (tls === undefined) {
-    throw new Error('Verified gRPC TLS configuration is unavailable.');
-  }
   return buildLioranDBConnectionUri({
     scheme: 'liorandb',
     username: parsed.username,
@@ -244,12 +234,6 @@ export function buildStudioConnectionUri(options: {
     encodedPassword: rawUrl.password,
     host,
     port,
-    databaseName: options.databaseName,
-    tls,
-    transport: 'grpc',
-    allowHttpFallback: false,
-    appName: parsed.appName,
-    authSource: parsed.authSource,
   });
 }
 

@@ -5,7 +5,7 @@ import { encrypt, decrypt, generateSecureToken } from '@/lib/crypto';
 import { createAuditLog } from '@/lib/audit';
 import { LioranDBAdminError, LioranDBNotFoundError } from '@/lib/liorandb-admin/errors';
 import { createSharedHostingClient } from '@/lib/liorandb-admin/tenant-client';
-import { buildLioranDBConnectionUri, parseLioranDBConnectionUri } from '@/lib/liorandb-admin/uri';
+import { buildLioranDBConnectionUri, canonicalizeLioranDBConnectionUri, parseLioranDBConnectionUri } from '@/lib/liorandb-admin/uri';
 import {
   FREE_SHARED_CPU_CORES,
   FREE_SHARED_MEMORY_BYTES,
@@ -927,7 +927,19 @@ async function upsertManagedDatabaseForTenant(
   // accidentally expose the internal .grpc endpoint to the customer.
   let connectionUri = password
     ? buildSharedConnectionUri(username, password, node, logicalDatabaseName)
-    : connection?.uri;
+    : connection?.uri
+      ? (() => {
+          try {
+            return canonicalizeLioranDBConnectionUri(
+              connection.uri!,
+              String(node.dbUrl || node.grpcUrl || 'shared-host'),
+              Number(node.port || node.grpcPort || 27019),
+            );
+          } catch {
+            return undefined;
+          }
+        })()
+      : undefined;
   if (!connectionUri && existing?.encryptedConnectionUri) {
     connectionUri = rewriteSharedConnectionUri(existing, node, logicalDatabaseName);
   }
@@ -1110,19 +1122,11 @@ function rewriteSharedConnectionUri(
   try {
     const parsed = parseLioranDBConnectionUri(decrypt(record.encryptedConnectionUri));
     if (!parsed.username || parsed.password === undefined) return undefined;
-    return buildLioranDBConnectionUri({
-      scheme: parsed.scheme,
-      username: parsed.username,
-      password: parsed.password,
-      host: String(node.dbUrl || record.host),
-      port: Number(node.port || record.port),
-      database: logicalDatabaseName,
-      tls: parsed.tls,
-      transport: parsed.transport,
-      allowHttpFallback: parsed.allowHttpFallback,
-      appName: parsed.appName,
-      authSource: parsed.authSource,
-    });
+    return canonicalizeLioranDBConnectionUri(
+      parsed.raw,
+      String(node.dbUrl || record.host),
+      Number(node.port || record.port),
+    );
   } catch {
     return undefined;
   }

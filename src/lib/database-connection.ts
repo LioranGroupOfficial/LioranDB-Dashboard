@@ -1,3 +1,5 @@
+import { buildLioranDBConnectionUri } from '@/lib/liorandb-admin/uri';
+
 /** Validate for display/actions without normalizing or rebuilding saved credentials. */
 export function getFullConnectionUri(uri: string | null): string | null {
   if (!uri || /[\s\u0000-\u001f\u007f]/.test(uri)) return null;
@@ -52,14 +54,16 @@ export function getRootConnectionUri(
       return null;
     }
     // username/password are already percent-encoded. Preserve them without encoding again.
-    // The optional database name is authoritative for the allocation and is encoded as
-    // one URI path segment so names such as "app_data/main" remain unambiguous.
-    // Keep the stored transport/TLS options: changing them here can turn a working
-    // HTTP allocation into an unverified gRPC connection.
-    const database = databaseName?.trim();
-    if (database && /[\s\u0000-\u001f\u007f?#]/.test(database)) return null;
-    const databasePath = database ? encodeURIComponent(database) : '';
-    return `liorandb://${parsed.username}:${parsed.password}@${hostname}:${connectionPort}/${databasePath}${parsed.search}`;
+    const username = decodeURIComponent(parsed.username);
+    const password = decodeURIComponent(parsed.password);
+    return buildLioranDBConnectionUri({
+      username,
+      password,
+      encodedUsername: parsed.username,
+      encodedPassword: parsed.password,
+      host: hostname,
+      port: Number(connectionPort),
+    });
   } catch {
     return null;
   }
@@ -81,7 +85,7 @@ export function getPlainConnectionUri(uri: string | null): string | null {
     if (!parsed.username || !parsed.password) return null;
     const username = decodeURIComponent(parsed.username);
     const password = decodeURIComponent(parsed.password);
-    return `${parsed.protocol}//${username}:${password}@${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    return `${parsed.protocol}//${username}:${password}@${parsed.host}/`;
   } catch {
     return null;
   }
@@ -92,7 +96,7 @@ function getMaskedPlainConnectionUri(uri: string): string | null {
     const parsed = new URL(uri);
     if (!parsed.username || !parsed.password) return null;
     const username = decodeURIComponent(parsed.username);
-    return `${parsed.protocol}//${username}:********@${parsed.host}${parsed.pathname}?options=hidden`;
+    return `${parsed.protocol}//${username}:********@${parsed.host}/`;
   } catch {
     return null;
   }
@@ -116,9 +120,7 @@ export function maskConnectionUri(uri: string): string {
     if (!parsed.password) return 'Connection URI unavailable';
     parsed.password = '********';
     // Options may contain tokens or other secrets. Keep them only in revealed/copy values.
-    if (parsed.search) parsed.search = '?options=hidden';
-    if (parsed.hash) parsed.hash = '#hidden';
-    return parsed.toString();
+    return `liorandb://${parsed.username}:${parsed.password}@${parsed.host}/`;
   } catch {
     return 'Connection URI unavailable';
   }

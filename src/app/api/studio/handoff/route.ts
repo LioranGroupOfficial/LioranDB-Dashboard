@@ -115,7 +115,6 @@ export async function POST(request: NextRequest) {
       databaseName: connectionDatabaseName,
       grpcHost: instance.grpcUrl || hostingNode?.grpcUrl || '',
       grpcPort: instance.grpcPort || hostingNode?.grpcPort || 0,
-      grpcTls: hostingNode?.protocol === 'https' ? true : hostingNode?.protocol === 'http' ? false : undefined,
     });
 
     // The encrypted payload is authenticated, but the allocation and its

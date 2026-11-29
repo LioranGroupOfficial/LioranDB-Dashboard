@@ -79,7 +79,6 @@ export async function POST(
       databaseName,
       grpcHost: instance.grpcUrl || hostingNode?.grpcUrl || '',
       grpcPort: instance.grpcPort || hostingNode?.grpcPort || 0,
-      grpcTls: hostingNode?.protocol === 'https' ? true : hostingNode?.protocol === 'http' ? false : undefined,
     });
     const handoff = await encryptStudioHandoff({
       customerId: instance.customerId.toString(),
