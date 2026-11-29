@@ -732,7 +732,9 @@ export default function AdminHostingClient({ initialNodes }: Props) {
                         </div>
                         {node.lastHealthCheckAt && (
                           <div className="text-[10px] text-[var(--text-muted)] mt-1 font-mono">
-                            Checked: {new Date(node.lastHealthCheckAt).toLocaleTimeString()}
+                            Checked: {new Date(node.lastHealthCheckAt).toLocaleTimeString('en-IN', {
+                              timeZone: 'Asia/Kolkata',
+                            })}
                           </div>
                         )}
                       </td>
