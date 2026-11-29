@@ -65,6 +65,51 @@ export function getRootConnectionUri(
   }
 }
 
+export type ConnectionUriDisplayMode = 'encoded' | 'plain';
+
+/**
+ * Decode only the user-info components for a human-readable URI preview.
+ * The path and query remain encoded so the database scope and driver options
+ * are not accidentally changed.
+ */
+export function getPlainConnectionUri(uri: string | null): string | null {
+  const fullUri = getFullConnectionUri(uri);
+  if (!fullUri) return null;
+
+  try {
+    const parsed = new URL(fullUri);
+    if (!parsed.username || !parsed.password) return null;
+    const username = decodeURIComponent(parsed.username);
+    const password = decodeURIComponent(parsed.password);
+    return `${parsed.protocol}//${username}:${password}@${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+function getMaskedPlainConnectionUri(uri: string): string | null {
+  try {
+    const parsed = new URL(uri);
+    if (!parsed.username || !parsed.password) return null;
+    const username = decodeURIComponent(parsed.username);
+    return `${parsed.protocol}//${username}:********@${parsed.host}${parsed.pathname}?options=hidden`;
+  } catch {
+    return null;
+  }
+}
+
+/** Format only the customer-facing URI display; canonical consumers stay encoded. */
+export function getConnectionUriDisplay(
+  uri: string | null,
+  mode: ConnectionUriDisplayMode,
+  showPassword: boolean,
+): string | null {
+  if (!uri) return null;
+  if (mode === 'encoded') return showPassword ? uri : maskConnectionUri(uri);
+  if (showPassword) return getPlainConnectionUri(uri);
+  return getMaskedPlainConnectionUri(uri);
+}
+
 export function maskConnectionUri(uri: string): string {
   try {
     const parsed = new URL(uri);

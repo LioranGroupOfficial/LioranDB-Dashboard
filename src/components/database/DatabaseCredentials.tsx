@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 import { ShieldCheck, Eye, EyeOff } from 'lucide-react';
-import { getRootConnectionUri, maskConnectionUri, studioUnavailableReason, type DatabaseConnection } from '@/lib/database-connection';
+import { getConnectionUriDisplay, getPlainConnectionUri, getRootConnectionUri, studioUnavailableReason, type ConnectionUriDisplayMode, type DatabaseConnection } from '@/lib/database-connection';
 import CopyButton from './CopyButton';
 import OpenStudioButton from './OpenStudioButton';
 import QuickConnect from './QuickConnect';
@@ -19,12 +19,14 @@ interface DbData extends DatabaseConnection {
 
 export default function DatabaseCredentials({ db }: { db: DbData }) {
   const [showUri, setShowUri] = useState(false);
+  const [uriMode, setUriMode] = useState<ConnectionUriDisplayMode>('encoded');
   const uriId = useId();
   const connectionUri = getRootConnectionUri(db.connectionUri, db.port, db.host, db.databaseName);
   const unavailableReason = studioUnavailableReason(db);
-  const displayedUri = connectionUri
-    ? showUri ? connectionUri : maskConnectionUri(connectionUri)
-    : 'Connection URI unavailable';
+  const selectedUri = uriMode === 'plain'
+    ? getPlainConnectionUri(connectionUri)
+    : connectionUri;
+  const displayedUri = getConnectionUriDisplay(connectionUri, uriMode, showUri) || 'Connection URI unavailable';
 
   return (
     <>
@@ -56,7 +58,25 @@ export default function DatabaseCredentials({ db }: { db: DbData }) {
 
         <div className="space-y-2 pt-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-xs uppercase tracking-wider text-[var(--muted)]">Connection String URI</span>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="font-mono text-xs uppercase tracking-wider text-[var(--muted)]">Connection String URI</span>
+              <div role="group" aria-label="Connection URI format" className="inline-flex rounded-md border border-[var(--border)] bg-[var(--surface-2)] p-0.5">
+                {([
+                  ['encoded', 'URL Encoded'],
+                  ['plain', 'Plain'],
+                ] as const).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={uriMode === mode}
+                    onClick={() => setUriMode(mode)}
+                    className={`min-h-7 rounded px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--primary)] ${uriMode === mode ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-2xs' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -69,7 +89,7 @@ export default function DatabaseCredentials({ db }: { db: DbData }) {
                 {showUri ? <EyeOff aria-hidden="true" className="h-3.5 w-3.5" /> : <Eye aria-hidden="true" className="h-3.5 w-3.5" />}
                 {showUri ? 'Hide password' : 'Show password'}
               </button>
-              <CopyButton value={connectionUri} label="Copy URI" ariaLabel="Copy full connection URI with password" />
+              <CopyButton value={selectedUri} label="Copy URI" ariaLabel={`Copy full ${uriMode === 'plain' ? 'plain' : 'URL encoded'} connection URI with password`} />
             </div>
           </div>
           <div id={uriId} className="break-all rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3.5 font-mono text-xs text-[var(--text-primary)] select-all">
@@ -78,10 +98,14 @@ export default function DatabaseCredentials({ db }: { db: DbData }) {
           <p className="text-[11px] text-[var(--muted)]">
             {!connectionUri
               ? 'The complete URI or password is unavailable. No placeholder connection will be used.'
-              : showUri
-                ? 'This connection string contains your live database password. Keep it private.'
-                : 'Password hidden. Copy URI includes the real password.'}
+              : uriMode === 'plain'
+                ? 'Raw credentials. Reserved characters may make this URI incompatible with database drivers.'
+                : 'Recommended for database drivers and applications.'}
           </p>
+          {connectionUri && <p className="text-[11px] text-[var(--muted)]">
+            {showUri ? 'This connection string contains your live database password. Keep it private.' : 'Password hidden. Copy URI includes the real password.'}
+          </p>
+          }
         </div>
         <p className="text-[11px] text-[var(--muted)]">
           {db.planId === 'free'
