@@ -1,5 +1,7 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {

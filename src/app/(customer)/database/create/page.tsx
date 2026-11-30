@@ -1,6 +1,6 @@
 import React from 'react';
-import { requireAccountVerifiedUser } from '@/lib/auth/guards';
-import { connectToDatabase, ManagedDatabase } from '@/lib/db';
+import { requireApiSession } from '@/lib/api/session';
+import { apiServerFetch } from '@/lib/api/server';
 import CreateDatabaseClient from './CreateDatabaseClient';
 import Link from 'next/link';
 import { Database, ArrowLeft, ShieldAlert } from 'lucide-react';
@@ -8,14 +8,13 @@ import { Database, ArrowLeft, ShieldAlert } from 'lucide-react';
 export const metadata = { title: 'Create Database Instance — LioranDB' };
 
 export default async function CreateInstancePage() {
-  const sessionUser = await requireAccountVerifiedUser();
-  await connectToDatabase();
+  const sessionUser = await requireApiSession(['customer']);
 
   const MAX_DATABASES = 2;
-  const activeDatabasesCount = await ManagedDatabase.countDocuments({
-    $or: [{ customerId: sessionUser.userId }, { userId: sessionUser.userId }],
-    status: { $nin: ['TERMINATED', 'DELETED'] },
-  });
+  const instancesResponse = await apiServerFetch<{ instances?: Array<{ status?: string }> }>('/api/instances');
+  const activeDatabasesCount = (instancesResponse.instances || []).filter(
+    (instance) => instance.status !== 'TERMINATED' && instance.status !== 'DELETED',
+  ).length;
 
   const isLimitReached = sessionUser.role !== 'admin' && activeDatabasesCount >= MAX_DATABASES;
 

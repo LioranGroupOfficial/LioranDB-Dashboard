@@ -1,5 +1,7 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import { useState } from 'react';
 import { Copy, KeyRound, Loader2 } from 'lucide-react';
 

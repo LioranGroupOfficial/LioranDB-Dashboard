@@ -1,5 +1,7 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -14,7 +16,7 @@ import {
   PanelLeftOpen,
   X,
 } from 'lucide-react';
-import type { OnboardingStage, UserRole } from '@/lib/db/models/User';
+import type { OnboardingStage, UserRole } from '@/lib/api/types';
 
 interface NavItem {
   label: string;

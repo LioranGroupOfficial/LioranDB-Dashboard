@@ -1,5 +1,7 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 

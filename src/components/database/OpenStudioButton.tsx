@@ -1,5 +1,7 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { studioHandoffUnavailableReason, type DatabaseConnection } from '@/lib/database-connection';

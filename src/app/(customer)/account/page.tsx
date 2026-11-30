@@ -1,6 +1,5 @@
-import { requireVerifiedUser } from '@/lib/auth/guards';
-import { connectToDatabase, User, Notification, PolicyAcceptance, Payment, Invoice, ManagedDatabase } from '@/lib/db';
-import { getCustomerMonthEstimate } from '@/lib/billing';
+import { requireApiSession } from '@/lib/api/session';
+import { apiServerFetch } from '@/lib/api/server';
 import AccountSettingsForm from '@/components/account/AccountSettingsForm';
 import PasswordChangeForm from '@/components/account/PasswordChangeForm';
 import NotificationList from '@/components/account/NotificationList';
@@ -10,73 +9,46 @@ import { UserCog, Shield, Bell, FileCheck } from 'lucide-react';
 export const metadata = { title: 'Account Settings' };
 
 export default async function AccountPage() {
-  const sessionUser = await requireVerifiedUser();
-  await connectToDatabase();
-
-  const [
-    user,
-    notifications,
-    acceptances,
-    unpaidPayments,
-    unpaidInvoices,
-    activeDatabases,
-    accruedEstimate,
-  ] = await Promise.all([
-    User.findById(sessionUser.userId).lean(),
-    Notification.find({ userId: sessionUser.userId })
-      .sort({ createdAt: -1 })
-      .limit(20)
-      .lean(),
-    PolicyAcceptance.find({ userId: sessionUser.userId })
-      .sort({ acceptedAt: -1 })
-      .lean(),
-    Payment.find({
-      userId: sessionUser.userId,
-      status: { $in: ['PENDING', 'SUBMITTED'] },
-    }).lean(),
-    Invoice.find({
-      customerId: sessionUser.userId,
-      status: { $in: ['OPEN', 'OVERDUE'] },
-    }).lean(),
-    ManagedDatabase.find({
-      $or: [{ userId: sessionUser.userId }, { customerId: sessionUser.userId }],
-      status: { $nin: ['TERMINATED', 'DELETED'] },
-    })
-      .select('name status planId')
-      .lean(),
-    getCustomerMonthEstimate(sessionUser.userId),
+  const sessionUser = await requireApiSession(['customer']);
+  const [{ notifications = [] }, { invoices = [] }, { instances = [] }, { estimate }] = await Promise.all([
+    apiServerFetch<{ notifications?: Array<{ id?: string; _id?: string; type: string; title: string; body: string; read: boolean; link?: string; createdAt: string }> }>('/api/customer/notifications'),
+    apiServerFetch<{ invoices?: Array<{ totalPaise?: number; status?: string }> }>('/api/invoices'),
+    apiServerFetch<{ instances?: Array<{ name: string; status: string }> }>('/api/instances'),
+    apiServerFetch<{ estimate: { totalEstimatedPaise?: number } }>('/api/billing/estimate'),
   ]);
-
-  if (!user) return null;
+  const activeDatabases = instances.filter((db) => db.status !== 'TERMINATED' && db.status !== 'DELETED');
+  const unpaidInvoices = invoices.filter((invoice) => invoice.status === 'OPEN' || invoice.status === 'OVERDUE');
+  const unpaidPayments: Array<{ amount: number }> = [];
+  const acceptances: Array<{ id: string; policySlug: string; policyVersion: string; acceptedAt: string }> = [];
 
   const userData = {
-    email: user.email,
-    role: user.role,
-    emailVerified: user.emailVerified,
-    onboardingStage: user.onboardingStage,
+    email: sessionUser.email,
+    role: sessionUser.role,
+    emailVerified: sessionUser.emailVerified,
+    onboardingStage: sessionUser.onboardingStage,
     profile: {
-      fullName: user.profile?.fullName || '',
-      company: user.profile?.company || '',
-      phone: user.profile?.phone || '',
-      country: user.profile?.country || '',
+      fullName: '',
+      company: '',
+      phone: '',
+      country: '',
     },
   };
 
   const notificationList = notifications.map((n) => ({
-    id: n._id.toString(),
+    id: String(n._id || n.id),
     type: n.type,
     title: n.title,
     body: n.body,
     read: n.read,
     link: n.link,
-    createdAt: n.createdAt.toISOString(),
+    createdAt: new Date(n.createdAt).toISOString(),
   }));
 
   const acceptanceList = acceptances.map((a) => ({
-    id: a._id.toString(),
+    id: a.id,
     policySlug: a.policySlug,
     policyVersion: a.policyVersion,
-    acceptedAt: a.acceptedAt.toISOString(),
+    acceptedAt: new Date(a.acceptedAt).toISOString(),
   }));
 
   const unpaidInvoicesTotalPaise = unpaidInvoices.reduce(
@@ -84,7 +56,7 @@ export default async function AccountPage() {
     0
   );
   const activeDatabaseNames = activeDatabases.map((db) => db.name);
-  const unbilledAccruedPaise = accruedEstimate.totalEstimatedPaise || 0;
+  const unbilledAccruedPaise = estimate.totalEstimatedPaise || 0;
   const pendingPaymentsTotal = unpaidPayments.reduce((acc, p) => acc + p.amount, 0);
 
   return (

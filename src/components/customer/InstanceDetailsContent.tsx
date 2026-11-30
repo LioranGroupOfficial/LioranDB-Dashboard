@@ -1,13 +1,10 @@
 import Link from 'next/link';
 import { Activity, ArrowLeft, BookOpen, Clock, CreditCard, ShieldCheck, Tag } from 'lucide-react';
-import { connectToDatabase, ManagedDatabase } from '@/lib/db';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
+import { apiServerFetch } from '@/lib/api/server';
+import type { ApiSessionUser } from '@/lib/api/types';
+import type { ApiInstance } from '@/lib/api/data';
 import { getPlan, formatPaiseToRupees } from '@/lib/plans';
-import { decrypt } from '@/lib/crypto';
-import { getRootConnectionUri } from '@/lib/database-connection';
-import { getSharedRecordLogicalDatabaseName } from '@/lib/liorandb-admin/shared-hosting';
-import { calculateInstanceUsage, getCurrentMonthPeriod } from '@/lib/billing';
-import type { IManagedDatabase } from '@/lib/db/models/ManagedDatabase';
 import DatabaseCredentials from '@/components/database/DatabaseCredentials';
 import OpenStudioButton from '@/components/database/OpenStudioButton';
 import DatabaseMigration from '@/components/database/DatabaseMigration';
@@ -15,78 +12,54 @@ import DatabaseUsersManager from '@/components/database/DatabaseUsersManager';
 import CancelInstanceModal from '@/components/database/CancelInstanceModal';
 import SharedStorageWidget from '@/components/customer/SharedStorageWidget';
 import SharedCredentialRotationButton from '@/components/customer/SharedCredentialRotationButton';
-import type { SessionData } from '@/lib/auth/session';
 
-export default async function InstanceDetailsContent({ id, sessionUser }: { id: string; sessionUser: SessionData }) {
-  await connectToDatabase();
-  const instance = await ManagedDatabase.findById(id).lean();
+type DetailInstance = ApiInstance & { usage?: { billableHours?: number; totalPaise?: number } };
+
+export default async function InstanceDetailsContent({ id, sessionUser: _sessionUser }: { id: string; sessionUser: ApiSessionUser }) {
+  let instance: DetailInstance;
+  try {
+    const response = await apiServerFetch<{ instance: DetailInstance }>(`/api/instances/${encodeURIComponent(id)}`);
+    instance = response.instance;
+  } catch {
+    notFound();
+  }
   if (!instance) notFound();
-  if (sessionUser.role !== 'admin' && sessionUser.role !== 'support' && instance.customerId.toString() !== sessionUser.userId && instance.userId?.toString() !== sessionUser.userId) redirect('/database');
 
+  const instanceId = String(instance._id || instance.id || id);
   const plan = getPlan(instance.planId);
   const hourlyRatePaise = instance.hourlyRatePaise || plan?.hourlyRatePaise || 0;
   const discount = instance.couponDiscountPercentage || 0;
-  const usage = calculateInstanceUsage(instance as unknown as IManagedDatabase, getCurrentMonthPeriod());
+  const usage = instance.usage || { billableHours: 0, totalPaise: 0 };
   const shared = instance.type === 'shared' || instance.planId === 'free';
-  let connectionUri: string | null = null;
-  let customerDatabaseName = instance.databaseName;
-  if (shared) {
-    try { customerDatabaseName = getSharedRecordLogicalDatabaseName(instance); } catch { customerDatabaseName = ''; }
-  }
-  if (instance.encryptedConnectionUri && customerDatabaseName) {
-    try { connectionUri = getRootConnectionUri(decrypt(instance.encryptedConnectionUri), instance.port, instance.host, customerDatabaseName); } catch {}
-  }
-
+  const usersResponse = await apiServerFetch<{ users?: Array<{ username: string; role?: string; status?: string; createdAt?: string }> }>(`/api/instances/${encodeURIComponent(instanceId)}/users`).catch(() => ({ users: [] }));
+  const users = (usersResponse.users || []).map((user) => ({ ...user, createdAt: user.createdAt || new Date().toISOString() }));
+  const sharedTenantId = instance.sharedTenantId || instance.providerDeploymentId;
+  const sharedMappingComplete = !shared || Boolean(sharedTenantId && instance.hostingNodeId);
   const dbData = {
-    id: instance._id.toString(),
+    id: instanceId,
     name: instance.name,
     status: instance.status,
     serverHealth: instance.serverHealth,
-    host: instance.host,
-    port: instance.port,
-    databaseName: customerDatabaseName,
-    username: instance.username,
-    connectionUri,
+    host: instance.host || '',
+    port: instance.port || 0,
+    databaseName: instance.databaseName || '',
+    username: instance.username || '',
+    connectionUri: null as string | null,
     planId: instance.planId,
-    billingStartedAt: instance.billingStartedAt?.toISOString(),
-    provisionedAt: instance.provisionedAt?.toISOString(),
+    billingStartedAt: instance.billingStartedAt,
+    provisionedAt: instance.provisionedAt,
   };
-  const users = (instance.databaseUsers || []).map((user) => {
-    let password = '';
-    if (user.encryptedPassword) {
-      try { password = decrypt(user.encryptedPassword); } catch {}
-    }
-    return { username: user.username, role: user.role || 'read_write', status: user.status || 'ACTIVE', password: password || undefined, createdAt: user.createdAt || instance.createdAt };
-  });
-  const freeShared = instance.planId === 'free';
-  const sharedTenantId = instance.sharedTenantId || instance.providerDeploymentId;
-  const sharedMappingComplete = !shared || Boolean(sharedTenantId && instance.hostingNodeId);
 
-  return (
-    <div className="mx-auto max-w-5xl space-y-6 pb-16">
-      <Link href="/database" className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-strong)]"><ArrowLeft className="h-3.5 w-3.5" />Back to Database Instances</Link>
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <div className="flex items-center gap-3"><h1 className="break-all text-2xl font-bold tracking-tight text-[var(--text-strong)] sm:text-3xl">{instance.name}</h1><span className="badge badge-default">{instance.status}</span></div>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">{shared ? 'Free Shared' : instance.planName || plan?.name || 'Dedicated'} Plan · {instance.region || 'Region unavailable'}</p>
-        </div>
-        <div className="flex flex-wrap gap-2"><a href="https://docs.liorandb.com/docs/driver/overview" target="_blank" rel="noopener noreferrer" className="btn-secondary text-xs"><BookOpen className="h-3.5 w-3.5" />Developer Docs</a><OpenStudioButton db={{ ...dbData, connectionUri: null }} className="btn-secondary text-xs" /><Link href="/billing" className="btn-secondary text-xs"><CreditCard className="h-3.5 w-3.5" />Billing</Link></div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="card p-4"><p className="label"><CreditCard className="mr-1 inline h-3.5 w-3.5" />Hourly Rate</p><p className="mt-1 font-mono text-lg font-bold">{shared ? 'Free' : `${formatPaiseToRupees(Math.round(hourlyRatePaise * (1 - discount / 100)))}/hr`}</p></div>
-        <div className="card p-4"><p className="label"><Clock className="mr-1 inline h-3.5 w-3.5" />Current Usage</p><p className="mt-1 font-mono text-lg font-bold">{usage.billableHours.toFixed(1)} hrs</p></div>
-        <div className="card p-4"><p className="label"><Activity className="mr-1 inline h-3.5 w-3.5" />Estimated Cost</p><p className="mt-1 font-mono text-lg font-bold">{shared ? '₹0' : formatPaiseToRupees(usage.totalPaise)}</p></div>
-        <div className="card p-4"><p className="label"><ShieldCheck className="mr-1 inline h-3.5 w-3.5" />Deployment</p><p className="mt-1 font-mono text-lg font-bold">{shared ? 'Shared pool' : 'Dedicated'}</p></div>
-      </div>
-
-      {shared && !sharedMappingComplete ? <div role="status" className="border-2 border-amber-400/40 bg-amber-400/10 p-4 text-xs text-[var(--text-secondary)]"><p className="font-semibold text-[var(--text-strong)]">Shared allocation needs attention</p><p className="mt-1">The tenant mapping is incomplete, so Studio and storage details are temporarily unavailable. No tenant or database was recreated automatically. Please contact support.</p></div> : null}
-      {shared && sharedTenantId ? <div className="grid gap-4 md:grid-cols-2"><SharedStorageWidget allocationId={instance._id.toString()} /><div className="card min-h-[164px] space-y-3 p-5"><p className="label">Credential management</p><p className="text-xs text-[var(--text-muted)]">Rotate the tenant allocation credentials when needed. Studio can create multiple logical databases inside this allocation; all use the shared 512 MiB quota.</p><SharedCredentialRotationButton allocationId={instance._id.toString()} /></div></div> : null}
-      {instance.couponCode ? <div className="flex items-center gap-2 border-2 border-[var(--hairline-strong)] p-3.5 text-xs"><Tag className="h-4 w-4" />Promo discount <strong>{instance.couponDiscountPercentage}% OFF</strong> applied ({instance.couponCode}).</div> : null}
-      <DatabaseCredentials key={dbData.id} db={dbData} />
-      <DatabaseMigration />
-      <DatabaseUsersManager instanceId={instance._id.toString()} initialUsers={users} instanceStatus={instance.status} isFreeShared={freeShared} primaryUsername={instance.username} />
-      {instance.status !== 'TERMINATED' && instance.status !== 'DELETED' ? <div className="card space-y-4 border-2 border-[var(--border)] p-6"><h2 className="text-sm font-bold uppercase tracking-wider">Danger Zone</h2><p className="text-xs text-[var(--text-secondary)]">Terminating this database stops usage accumulation and erases stored documents.</p><CancelInstanceModal instanceId={instance._id.toString()} instanceName={instance.name} /></div> : null}
-    </div>
-  );
+  return <div className="mx-auto max-w-5xl space-y-6 pb-16">
+    <Link href="/database" className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-strong)]"><ArrowLeft className="h-3.5 w-3.5" />Back to Database Instances</Link>
+    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><div className="flex items-center gap-3"><h1 className="break-all text-2xl font-bold tracking-tight text-[var(--text-strong)] sm:text-3xl">{instance.name}</h1><span className="badge badge-default">{instance.status}</span></div><p className="mt-1 text-xs text-[var(--text-muted)]">{shared ? 'Free Shared' : instance.planName || plan?.name || 'Dedicated'} Plan · {instance.region || 'Region unavailable'}</p></div><div className="flex flex-wrap gap-2"><a href="https://docs.liorandb.com/docs/driver/overview" target="_blank" rel="noopener noreferrer" className="btn-secondary text-xs"><BookOpen className="h-3.5 w-3.5" />Developer Docs</a><OpenStudioButton db={{ ...dbData, connectionUri: null }} className="btn-secondary text-xs" /><Link href="/billing" className="btn-secondary text-xs"><CreditCard className="h-3.5 w-3.5" />Billing</Link></div></div>
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4"><div className="card p-4"><p className="label"><CreditCard className="mr-1 inline h-3.5 w-3.5" />Hourly Rate</p><p className="mt-1 font-mono text-lg font-bold">{shared ? 'Free' : `${formatPaiseToRupees(Math.round(hourlyRatePaise * (1 - discount / 100)))}/hr`}</p></div><div className="card p-4"><p className="label"><Clock className="mr-1 inline h-3.5 w-3.5" />Current Usage</p><p className="mt-1 font-mono text-lg font-bold">{(usage.billableHours || 0).toFixed(1)} hrs</p></div><div className="card p-4"><p className="label"><Activity className="mr-1 inline h-3.5 w-3.5" />Estimated Cost</p><p className="mt-1 font-mono text-lg font-bold">{shared ? '₹0' : formatPaiseToRupees(usage.totalPaise || 0)}</p></div><div className="card p-4"><p className="label"><ShieldCheck className="mr-1 inline h-3.5 w-3.5" />Deployment</p><p className="mt-1 font-mono text-lg font-bold">{shared ? 'Shared pool' : 'Dedicated'}</p></div></div>
+    {shared && !sharedMappingComplete ? <div role="status" className="border-2 border-amber-400/40 bg-amber-400/10 p-4 text-xs text-[var(--text-secondary)]"><p className="font-semibold text-[var(--text-strong)]">Shared allocation needs attention</p><p className="mt-1">The tenant mapping is incomplete, so Studio and storage details are temporarily unavailable. No tenant or database was recreated automatically. Please contact support.</p></div> : null}
+    {shared && sharedTenantId ? <div className="grid gap-4 md:grid-cols-2"><SharedStorageWidget allocationId={instanceId} /><div className="card min-h-[164px] space-y-3 p-5"><p className="label">Credential management</p><p className="text-xs text-[var(--text-muted)]">Rotate the tenant allocation credentials when needed. Studio can create multiple logical databases inside this allocation; all use the shared 512 MiB quota.</p><SharedCredentialRotationButton allocationId={instanceId} /></div></div> : null}
+    {instance.couponCode ? <div className="flex items-center gap-2 border-2 border-[var(--hairline-strong)] p-3.5 text-xs"><Tag className="h-4 w-4" />Promo discount <strong>{instance.couponDiscountPercentage}% OFF</strong> applied ({instance.couponCode}).</div> : null}
+    <DatabaseCredentials key={dbData.id} db={dbData} />
+    <DatabaseMigration />
+    <DatabaseUsersManager instanceId={instanceId} initialUsers={users} instanceStatus={instance.status} isFreeShared={instance.planId === 'free'} primaryUsername={instance.username} />
+    {instance.status !== 'TERMINATED' && instance.status !== 'DELETED' ? <div className="card space-y-4 border-2 border-[var(--border)] p-6"><h2 className="text-sm font-bold uppercase tracking-wider">Danger Zone</h2><p className="text-xs text-[var(--text-secondary)]">Terminating this database stops usage accumulation and erases stored documents.</p><CancelInstanceModal instanceId={instanceId} instanceName={instance.name} /></div> : null}
+  </div>;
 }

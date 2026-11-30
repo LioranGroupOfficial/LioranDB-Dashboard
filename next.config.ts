@@ -1,5 +1,15 @@
 import type { NextConfig } from 'next';
 
+const configuredApiOrigin = (() => {
+  const value = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (!value) return "'self'";
+  try {
+    return new URL(value).origin;
+  } catch {
+    return "'self'";
+  }
+})();
+
 const nextConfig: NextConfig = {
   serverExternalPackages: ['@liorandb/driver'],
   experimental: {},
@@ -20,7 +30,7 @@ const nextConfig: NextConfig = {
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "img-src 'self' data: blob: https://*.razorpay.com https://razorpay.com",
               "font-src 'self' data: https://fonts.gstatic.com",
-              "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com https://lumberjack-cx.razorpay.com https://*.razorpay.com",
+              `connect-src 'self' ${configuredApiOrigin} https://api.razorpay.com https://lumberjack.razorpay.com https://lumberjack-cx.razorpay.com https://*.razorpay.com`,
               "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://*.razorpay.com",
               "child-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://*.razorpay.com",
               "object-src 'none'",

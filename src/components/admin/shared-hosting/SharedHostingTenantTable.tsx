@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, MoreHorizontal, Search } from 'lucide-react';
-import { formatBytes, tenantStatusLabel } from '@/lib/liorandb-admin/shared-hosting';
+import { formatBytes, tenantStatusLabel } from '@/lib/ui/shared-hosting';
 
 export interface SharedTenantRow {
   tenant_id: string;

@@ -1,25 +1,23 @@
 import React from 'react';
-import { requireAdmin } from '@/lib/auth/guards';
-import { connectToDatabase, Invoice, User, IInvoice } from '@/lib/db';
-import { getAllCustomersLiveUsage } from '@/lib/billing';
-import AdminBillingClient, { AdminInvoiceItem, CustomerOption } from './AdminBillingClient';
+import { requireApiSession } from '@/lib/api/session';
+import { apiServerFetch } from '@/lib/api/server';
+import AdminBillingClient, { AdminInvoiceItem, CustomerOption, CustomerLiveUsageSummary } from './AdminBillingClient';
 
 export const metadata = { title: 'Billing & Invoices — Admin' };
 
 export default async function AdminBillingPage() {
-  await requireAdmin();
-  await connectToDatabase();
-
-  const [invoices, liveUsage, customers] = await Promise.all([
-    Invoice.find().sort({ createdAt: -1 }).limit(200).lean<IInvoice[]>(),
-    getAllCustomersLiveUsage(),
-    User.find({ role: 'customer' }).select('_id email profile').sort({ email: 1 }).lean(),
+  await requireApiSession(['admin']);
+  const [{ invoices = [] }, { usage = [] }] = await Promise.all([
+    apiServerFetch<{ invoices?: Array<Record<string, any>> }>('/api/admin/billing/invoices'),
+    apiServerFetch<{ usage?: CustomerLiveUsageSummary[] }>('/api/admin/billing/usage'),
   ]);
+  const liveUsage = usage;
+  const customers: Array<{ _id?: string; email: string; profile?: { fullName?: string } }> = liveUsage.map((u) => ({ _id: u.customerId, email: u.customerEmail, profile: { fullName: u.customerName } }));
 
   const formattedInvoices: AdminInvoiceItem[] = invoices.map((inv) => ({
-    _id: inv._id.toString(),
+    _id: String(inv._id || inv.id),
     invoiceNumber: inv.invoiceNumber,
-    customerId: inv.customerId?.toString() || '',
+    customerId: inv.customerId ? String(inv.customerId) : '',
     customerName: inv.customerName,
     customerEmail: inv.customerEmail,
     billingPeriod: {
@@ -36,7 +34,7 @@ export default async function AdminBillingPage() {
     paidAt: inv.paidAt ? new Date(inv.paidAt).toISOString() : null,
     paymentTransactionReference: inv.paymentTransactionReference || null,
     lineItemsCount: (inv.lineItems || []).length,
-    lineItems: (inv.lineItems || []).map((li) => ({
+    lineItems: (inv.lineItems || [] as Array<Record<string, any>>).map((li: Record<string, any>) => ({
       instanceName: li.instanceName,
       planName: li.planName,
       hourlyRatePaise: li.hourlyRatePaise,
@@ -51,7 +49,7 @@ export default async function AdminBillingPage() {
   }));
 
   const formattedCustomers: CustomerOption[] = customers.map((c) => ({
-    _id: c._id.toString(),
+    _id: String(c._id || ''),
     email: c.email,
     name: c.profile?.fullName || c.email.split('@')[0],
   }));

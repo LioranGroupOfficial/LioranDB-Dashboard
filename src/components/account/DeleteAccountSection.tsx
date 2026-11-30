@@ -1,5 +1,7 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import { useState } from 'react';
 import Link from 'next/link';
 import { Trash2, AlertTriangle, ShieldAlert, CheckCircle2, Loader2, Database, Receipt, DollarSign, Clock } from 'lucide-react';

@@ -1,8 +1,10 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { FREE_SHARED_STORAGE_BYTES, formatBytes } from '@/lib/liorandb-admin/shared-hosting';
+import { FREE_SHARED_STORAGE_BYTES, formatBytes } from '@/lib/ui/shared-hosting';
 import { useRouter } from 'next/navigation';
 
 export default function SharedTenantQuotaEditor({ tenantId, currentQuota }: { tenantId: string; currentQuota: number }) {

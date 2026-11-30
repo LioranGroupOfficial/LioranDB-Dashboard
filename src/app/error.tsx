@@ -1,5 +1,7 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { RefreshCw } from 'lucide-react';
 

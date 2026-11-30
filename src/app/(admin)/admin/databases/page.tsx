@@ -1,6 +1,6 @@
 import React from 'react';
-import { requireAdmin } from '@/lib/auth/guards';
-import { connectToDatabase, ManagedDatabase } from '@/lib/db';
+import { requireApiSession } from '@/lib/api/session';
+import { apiServerFetch } from '@/lib/api/server';
 import AdminDatabasesClient, { AdminDatabaseItem } from './AdminDatabasesClient';
 
 export const metadata = { title: 'Managed Databases — Admin Control Plane' };
@@ -32,18 +32,12 @@ interface DatabaseDoc {
 }
 
 export default async function AdminDatabasesPage() {
-  await requireAdmin();
-  await connectToDatabase();
-
-  const rawInstances = await ManagedDatabase.find()
-    .populate('customerId', 'email profile')
-    .sort({ createdAt: -1 })
-    .lean();
-
-  const instances = rawInstances as unknown as DatabaseDoc[];
+  await requireApiSession(['admin']);
+  const { databases = [] } = await apiServerFetch<{ databases?: DatabaseDoc[] }>('/api/admin/databases');
+  const instances = databases;
 
   const formatted: AdminDatabaseItem[] = instances.map((inst) => ({
-    _id: inst._id.toString(),
+    _id: String(inst._id),
     name: inst.name,
     host: inst.host,
     port: inst.port,
@@ -60,7 +54,7 @@ export default async function AdminDatabasesPage() {
     databaseUsersCount: (inst.databaseUsers || []).length,
     customer: inst.customerId
       ? {
-          _id: inst.customerId._id.toString(),
+          _id: String(inst.customerId._id),
           email: inst.customerId.email,
           fullName: inst.customerId.profile?.fullName,
         }

@@ -1,5 +1,7 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import React, { useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -28,7 +30,19 @@ import {
   Info,
 } from 'lucide-react';
 import { formatPaiseToRupees } from '@/lib/plans';
-import { CustomerLiveUsageSummary } from '@/lib/billing';
+export interface CustomerLiveUsageSummary {
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  activeInstancesCount: number;
+  totalInstancesCount: number;
+  totalComputePaise: number;
+  totalBackupPaise: number;
+  totalUnbilledPaise: number;
+  lastInvoiceNumber?: string | null;
+  lastInvoiceDate?: string | null;
+  instances: Array<{ name: string; billableHours: number }>;
+}
 
 export interface AdminInvoiceLineItem {
   instanceName: string;

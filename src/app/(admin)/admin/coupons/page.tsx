@@ -1,18 +1,16 @@
 import React from 'react';
-import { requireAdmin } from '@/lib/auth/guards';
-import { connectToDatabase, Coupon, ICoupon } from '@/lib/db';
+import { requireApiSession } from '@/lib/api/session';
+import { apiServerFetch } from '@/lib/api/server';
 import CouponManagerClient, { AdminCouponItem } from './CouponManagerClient';
 
 export const metadata = { title: 'Coupons — Admin' };
 
 export default async function AdminCouponsPage() {
-  await requireAdmin();
-  await connectToDatabase();
-
-  const coupons = await Coupon.find().sort({ createdAt: -1 }).lean<ICoupon[]>();
+  await requireApiSession(['admin']);
+  const { coupons = [] } = await apiServerFetch<{ coupons?: Array<{ _id?: string; id?: string; code: string; discountPercentage: number; enabled?: boolean; scope?: string; planIds?: string[]; expiresAt?: string; maxRedemptions?: number; redemptionCount?: number; createdAt?: string }> }>('/api/admin/coupons');
 
   const formatted: AdminCouponItem[] = coupons.map((c) => ({
-    _id: c._id.toString(),
+    _id: String(c._id || c.id),
     code: c.code,
     discountPercentage: c.discountPercentage,
     enabled: Boolean(c.enabled),

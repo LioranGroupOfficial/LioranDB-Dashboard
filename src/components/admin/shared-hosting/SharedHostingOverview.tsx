@@ -1,8 +1,10 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import { useEffect, useState } from 'react';
 import { Activity, Database, HardDrive, MemoryStick, RefreshCw, Server } from 'lucide-react';
-import { formatBytes } from '@/lib/liorandb-admin/shared-hosting';
+import { formatBytes } from '@/lib/ui/shared-hosting';
 import RefreshIndicator from '@/components/dashboard/widgets/RefreshIndicator';
 
 export interface SharedHostingOverviewData {

@@ -1,4 +1,9 @@
-import { buildLioranDBConnectionUri } from '@/lib/liorandb-admin/uri';
+function buildLioranDBConnectionUri(options: { username: string; password: string; host: string; port: number; encodedUsername?: string; encodedPassword?: string }): string {
+  const host = options.host.replace(/^(?:https?:\/\/|grpc:\/\/|liorandb(?:\+(?:https?))?:\/\/)/i, '').split('/')[0];
+  const user = options.encodedUsername || encodeURIComponent(options.username);
+  const pass = options.encodedPassword || encodeURIComponent(options.password);
+  return `liorandb://${user}:${pass}@${host}:${options.port}/`;
+}
 
 /** Validate for display/actions without normalizing or rebuilding saved credentials. */
 export function getFullConnectionUri(uri: string | null): string | null {

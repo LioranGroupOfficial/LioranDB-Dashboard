@@ -1,5 +1,7 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import React, { useState } from 'react';
 import { Play, Pause, Trash2, Key, AlertTriangle, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';

@@ -1,8 +1,10 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { formatBytes } from '@/lib/liorandb-admin/shared-hosting';
+import { formatBytes } from '@/lib/ui/shared-hosting';
 import { StorageWidgetSkeleton } from '@/components/dashboard/skeletons';
 import RefreshIndicator from '@/components/dashboard/widgets/RefreshIndicator';
 

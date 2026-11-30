@@ -1,21 +1,14 @@
-import { requireVerifiedUser } from '@/lib/auth/guards';
-import { connectToDatabase, User } from '@/lib/db';
-import { redirect } from 'next/navigation';
+import { requireApiSession } from '@/lib/api/session';
+import { apiServerFetch } from '@/lib/api/server';
 import { Activity, Server, Info } from 'lucide-react';
-import { getCustomerMonthEstimate } from '@/lib/billing';
 import { formatPaiseToRupees } from '@/lib/plans';
 import Link from 'next/link';
 
 export const metadata = { title: 'Usage & Hours — LioranDB' };
 
 export default async function UsagePage() {
-  const sessionUser = await requireVerifiedUser();
-  await connectToDatabase();
-
-  const user = await User.findById(sessionUser.userId).lean();
-  if (!user) redirect('/login');
-
-  const estimate = await getCustomerMonthEstimate(user._id);
+  await requireApiSession(['customer']);
+  const { estimate } = await apiServerFetch<{ estimate: { period: { start: string; end: string }; totalComputePaise: number; totalBackupPaise: number; totalEstimatedPaise: number; instanceCalculations: Array<{ instanceId: string; instanceName: string; planName: string; effectiveHourlyRatePaise: number; hourlyRatePaise: number; couponDiscountPercentage: number; billableHours: number; backupAmountPaise: number; discountPaise: number; totalPaise: number }> } }>('/api/billing/estimate');
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-16">
@@ -45,8 +38,8 @@ export default async function UsagePage() {
             Current Cycle Period
           </span>
           <span className="text-xs font-mono text-[var(--text-secondary)]">
-            {estimate.period.start.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} –{' '}
-            {estimate.period.end.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
+            {new Date(estimate.period.start).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} –{' '}
+            {new Date(estimate.period.end).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
           </span>
         </div>
 

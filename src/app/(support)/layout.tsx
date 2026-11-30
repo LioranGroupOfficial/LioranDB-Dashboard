@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { requireAnyRole } from '@/lib/auth/guards';
+import { requireApiSession } from '@/lib/api/session';
 import SupportShell from '@/components/layout/SupportShell';
 
 export const metadata: Metadata = {
@@ -16,7 +16,7 @@ export default async function SupportLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await requireAnyRole(['admin', 'support']);
+  const user = await requireApiSession(['admin', 'support']);
 
   return (
     <SupportShell email={user.email}>

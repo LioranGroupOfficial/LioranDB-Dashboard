@@ -131,7 +131,7 @@ export const PLANS: Record<string, PlanConfig> = {
 
 export const DEFAULT_PLAN_ID = 'shared';
 
-export function getPlan(planId: string): PlanConfig | undefined {
+export function getPlan(planId: string | undefined): PlanConfig | undefined {
   if (!planId) return undefined;
   if (PLANS[planId]) return PLANS[planId];
   // Backward-compatibility aliases

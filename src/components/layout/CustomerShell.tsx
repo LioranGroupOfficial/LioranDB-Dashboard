@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import CustomerSidebar from '@/components/layout/CustomerSidebar';
 import CustomerHeader from '@/components/layout/CustomerHeader';
-import type { OnboardingStage, UserRole } from '@/lib/db/models/User';
+import type { OnboardingStage, UserRole } from '@/lib/api/types';
 
 interface Props {
   children: React.ReactNode;

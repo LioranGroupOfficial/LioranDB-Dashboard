@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { Database, ArrowUpRight, Search, ShieldCheck, CreditCard, Filter } from 'lucide-react';
-import type { IAccountVerification } from '@/lib/db/models/User';
+import type { AccountVerificationSummary } from '@/lib/api/types';
 
 export interface CustomerListItem {
   id: string;
@@ -11,7 +11,7 @@ export interface CustomerListItem {
   email: string;
   emailVerified: boolean;
   emailVerifiedAt?: string | null;
-  accountVerification: IAccountVerification;
+  accountVerification: AccountVerificationSummary;
   accountRegistrationPaid?: boolean;
   activeInstancesCount: number;
   createdAt: string;

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { requireRole } from '@/lib/auth/guards';
+import { requireApiSession } from '@/lib/api/session';
 import AdminShell from '@/components/layout/AdminShell';
 
 export const metadata: Metadata = {
@@ -16,7 +16,7 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await requireRole('admin');
+  const user = await requireApiSession(['admin']);
 
   return (
     <AdminShell email={user.email}>

@@ -1,5 +1,7 @@
 'use client';
 
+import { apiRequest as fetch } from '@/lib/api/client';
+
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { MailCheck, RefreshCw, ArrowRight, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
