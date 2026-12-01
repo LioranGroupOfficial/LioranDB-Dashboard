@@ -3,31 +3,30 @@
 import { useState } from 'react';
 import CustomerSidebar from '@/components/layout/CustomerSidebar';
 import CustomerHeader from '@/components/layout/CustomerHeader';
-import type { OnboardingStage, UserRole } from '@/lib/api/types';
+import AuthLifecycleHydrator from '@/components/auth/AuthLifecycleHydrator';
+import type { ApiSessionUser } from '@/lib/api/types';
 
 interface Props {
   children: React.ReactNode;
-  email: string;
-  userId: string;
-  stage: OnboardingStage;
-  role: UserRole;
+  user: ApiSessionUser;
 }
 
-export default function CustomerShell({ children, email, userId, stage, role }: Props) {
+export default function CustomerShell({ children, user }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
     <div data-customer-shell="" className="fixed inset-0 flex h-dvh min-h-0 w-full min-w-0 overflow-hidden bg-[var(--background)]">
+      <AuthLifecycleHydrator user={user} />
       <CustomerSidebar
-        stage={stage}
-        role={role}
+        stage={user.onboardingStage || 'ACTIVE'}
+        role={user.role}
         mobileOpen={mobileOpen}
         onMobileClose={() => setMobileOpen(false)}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <CustomerHeader
-          email={email}
-          userId={userId}
+          email={user.email}
+          userId={user.userId}
           onMenuToggle={() => setMobileOpen((prev) => !prev)}
         />
         <main className={`min-h-0 min-w-0 flex-1 overflow-x-hidden overscroll-y-contain [scrollbar-gutter:stable] ${mobileOpen ? 'overflow-y-hidden md:overflow-y-auto' : 'overflow-y-auto'}`}>

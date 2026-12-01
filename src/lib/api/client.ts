@@ -50,6 +50,13 @@ export class ApiConfigurationError extends Error {
   }
 }
 
+export class StaleAuthRequestError extends Error {
+  constructor() {
+    super('The authentication session changed while the request was in flight.');
+    this.name = 'StaleAuthRequestError';
+  }
+}
+
 export type ApiFetchOptions = Omit<RequestInit, 'body'> & {
   body?: BodyInit | object | null;
 };
@@ -77,6 +84,37 @@ export function apiUrl(path: string): string {
 let csrfTokenCache: string | undefined;
 let csrfTokenInvalidated = false;
 let csrfBootstrap: Promise<string | undefined> | null = null;
+let authGeneration = 0;
+const activeRequestControllers = new Set<AbortController>();
+
+/**
+ * Abort personalized browser requests before an account transition. The
+ * backend session remains authoritative; this only prevents late responses
+ * from the previous account from updating the current UI.
+ */
+export function cancelAuthenticatedRequests(): number {
+  authGeneration += 1;
+  activeRequestControllers.forEach((controller) => controller.abort());
+  activeRequestControllers.clear();
+  // A bootstrap promise may refer to the old session generation. Let the
+  // next request create a fresh bootstrap rather than awaiting that promise.
+  csrfBootstrap = null;
+  return authGeneration;
+}
+
+/** Clear only in-memory authentication client state. Browser cookies remain
+ * under backend control and are never read or written here. */
+export function clearAuthClientState(): number {
+  const generation = cancelAuthenticatedRequests();
+  csrfTokenCache = undefined;
+  csrfTokenInvalidated = true;
+  csrfBootstrap = null;
+  return generation;
+}
+
+export function getAuthGeneration(): number {
+  return authGeneration;
+}
 
 function csrfTokenFromJson(body: unknown): string | undefined {
   if (!body || typeof body !== 'object') return undefined;
@@ -98,6 +136,7 @@ async function ensureCsrfToken(): Promise<string> {
   if (typeof window === 'undefined') throw new ApiConfigurationError();
 
   if (!csrfBootstrap) {
+    const bootstrapGeneration = authGeneration;
     csrfBootstrap = (async () => {
       const response = await requestWithTimeout(apiUrl('/api/auth/me'), {
         method: 'GET',
@@ -106,9 +145,20 @@ async function ensureCsrfToken(): Promise<string> {
         headers: { Accept: 'application/json' },
       });
 
+      if (bootstrapGeneration !== authGeneration) throw new StaleAuthRequestError();
+
       // The backend keeps the CSRF cookie host-only on api.liorandb.com and
       // returns the matching token in the /api/auth/me JSON response.
-      const responseToken = csrfTokenFromJson(await response.json().catch(() => undefined));
+      const responseBody = await response.json().catch(() => undefined);
+      if (!response.ok) {
+        throw new ApiError(
+          response.status,
+          (responseBody && typeof responseBody === 'object' ? responseBody : {}) as ApiErrorBody,
+          response.headers.get('X-Request-Id') || undefined,
+        );
+      }
+
+      const responseToken = csrfTokenFromJson(responseBody);
       if (responseToken) {
         csrfTokenCache = responseToken;
         csrfTokenInvalidated = false;
@@ -118,7 +168,7 @@ async function ensureCsrfToken(): Promise<string> {
       return undefined;
     })()
       .catch((error) => {
-        if (error instanceof ApiNetworkError) throw error;
+        if (error instanceof ApiNetworkError || error instanceof ApiError || error instanceof StaleAuthRequestError) throw error;
         throw new ApiConfigurationError();
       })
       .finally(() => {
@@ -152,6 +202,7 @@ export async function apiFetch<T = unknown>(path: string, options: ApiFetchOptio
 
 /** Fetch-compatible escape hatch for existing interactive components. */
 export async function apiRequest(path: string, options: ApiFetchOptions = {}): Promise<Response> {
+  const requestGeneration = authGeneration;
   const headers = new Headers(options.headers);
   const method = (options.method || 'GET').toUpperCase();
   const body = options.body;
@@ -169,6 +220,8 @@ export async function apiRequest(path: string, options: ApiFetchOptions = {}): P
     body: isJsonBody(body) ? JSON.stringify(body) : (body as BodyInit | null | undefined),
   });
 
+  if (requestGeneration !== authGeneration) throw new StaleAuthRequestError();
+
   // Do not replay a mutation automatically. Clear the in-memory token so the
   // next user-initiated request obtains a fresh token after expiry/rotation.
   if (response.status === 401 || response.status === 403) {
@@ -184,6 +237,7 @@ export async function apiRequest(path: string, options: ApiFetchOptions = {}): P
 
 async function requestWithTimeout(input: RequestInfo | URL, init: RequestInit): Promise<Response> {
   const controller = new AbortController();
+  activeRequestControllers.add(controller);
   let timedOut = false;
   const timeoutId = setTimeout(() => {
     timedOut = true;
@@ -202,6 +256,7 @@ async function requestWithTimeout(input: RequestInfo | URL, init: RequestInit): 
     throw new ApiNetworkError(timedOut ? 'timeout' : 'network');
   } finally {
     clearTimeout(timeoutId);
+    activeRequestControllers.delete(controller);
   }
 }
 

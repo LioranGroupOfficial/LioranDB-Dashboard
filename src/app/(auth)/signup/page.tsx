@@ -1,14 +1,12 @@
 'use client';
 
-import { apiRequest as fetch } from '@/lib/api/client';
+import { apiFetch, apiErrorMessage, isApiError } from '@/lib/api/client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, AlertCircle, ShieldCheck } from 'lucide-react';
 
 export default function SignupPage() {
-  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -31,26 +29,20 @@ export default function SignupPage() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/signup', {
+      await apiFetch('/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password, confirmPassword }),
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        if (data.fieldErrors) {
-          setFieldErrors(data.fieldErrors);
-        } else {
-          setError(data.error || 'Account creation failed. Please try again.');
-        }
-        return;
+      window.location.replace('/verify-email');
+    } catch (error) {
+      if (isApiError(error) && error.details.fieldErrors && typeof error.details.fieldErrors === 'object') {
+        setFieldErrors(error.details.fieldErrors as Record<string, string>);
+      } else {
+        const requestId = isApiError(error) && error.requestId ? ` Reference: ${error.requestId}` : '';
+        setError(`${apiErrorMessage(error, 'Account creation failed. Please try again.')}${requestId}`);
       }
-
-      router.push('/verify-email');
-    } catch {
-      setError('An unexpected error occurred. Please try again.');
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,7 @@
 'use client';
 
-import { apiRequest as fetch } from '@/lib/api/client';
+import { apiRequest as fetch, apiErrorMessage } from '@/lib/api/client';
+import { logoutAndNavigate, useAuthLifecycle } from '@/lib/auth/lifecycle';
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -40,6 +41,8 @@ interface Props {
 
 export default function CustomerSidebar({ mobileOpen, onMobileClose }: Props) {
   const pathname = usePathname();
+  const auth = useAuthLifecycle();
+  const [logoutError, setLogoutError] = useState('');
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('lioran_sidebar_collapsed') === 'true';
@@ -49,20 +52,18 @@ export default function CustomerSidebar({ mobileOpen, onMobileClose }: Props) {
   const [estimatedPaise, setEstimatedPaise] = useState<number | null>(null);
 
   useEffect(() => {
-    let mounted = true;
-    fetch('/api/billing/estimate')
+    const controller = new AbortController();
+    fetch('/api/billing/estimate', { signal: controller.signal })
       .then((r) => r.json())
       .then((d) => {
-        if (mounted && typeof d.totalEstimatedPaise === 'number') {
+        if (!controller.signal.aborted && typeof d.totalEstimatedPaise === 'number') {
           setEstimatedPaise(d.totalEstimatedPaise);
         }
       })
       .catch(() => {});
 
-    return () => {
-      mounted = false;
-    };
-  }, [pathname]);
+    return () => controller.abort();
+  }, []);
 
   function toggleCollapsed() {
     const next = !collapsed;
@@ -71,8 +72,13 @@ export default function CustomerSidebar({ mobileOpen, onMobileClose }: Props) {
   }
 
   async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    window.location.href = '/login';
+    if (auth.status === 'logging-out') return;
+    setLogoutError('');
+    try {
+      await logoutAndNavigate();
+    } catch (error) {
+      setLogoutError(apiErrorMessage(error, 'Sign out failed. Please try again.'));
+    }
   }
 
   return (
@@ -179,14 +185,16 @@ export default function CustomerSidebar({ mobileOpen, onMobileClose }: Props) {
         <div className="mt-auto shrink-0 border-t border-[var(--border)] bg-[var(--sidebar-bg)] p-3">
           <button
             onClick={handleLogout}
+            disabled={auth.status === 'logging-out'}
             title={collapsed ? 'Sign out' : undefined}
             className={`sidebar-link w-full text-left text-[var(--text-muted)] hover:text-[var(--text-strong)] hover:bg-[var(--surface-soft)] rounded-[7px] cursor-pointer ${
               collapsed ? 'justify-center px-0' : 'px-3.5'
             }`}
           >
             <LogOut className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
-            {!collapsed && <span className="text-xs font-medium">Sign Out</span>}
+            {!collapsed && <span className="text-xs font-medium">{auth.status === 'logging-out' ? 'Signing Out…' : 'Sign Out'}</span>}
           </button>
+          {logoutError && !collapsed && <p className="mt-2 px-3 text-[11px] text-red-500" role="alert">{logoutError}</p>}
         </div>
       </aside>
 
@@ -269,10 +277,11 @@ export default function CustomerSidebar({ mobileOpen, onMobileClose }: Props) {
             <div className="mt-auto shrink-0 border-t border-[var(--border)] bg-[var(--sidebar-bg)] p-3">
               <button
                 onClick={handleLogout}
+                disabled={auth.status === 'logging-out'}
                 className="sidebar-link w-full text-left text-[var(--text-muted)] hover:text-[var(--text-strong)] hover:bg-[var(--surface-soft)] px-3.5 rounded-[7px] cursor-pointer"
               >
                 <LogOut className="w-4 h-4 shrink-0 text-[var(--text-muted)]" />
-                <span className="text-xs font-medium">Sign Out</span>
+                <span className="text-xs font-medium">{auth.status === 'logging-out' ? 'Signing Out…' : 'Sign Out'}</span>
               </button>
             </div>
           </aside>

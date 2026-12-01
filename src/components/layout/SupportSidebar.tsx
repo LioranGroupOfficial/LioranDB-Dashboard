@@ -1,6 +1,7 @@
 'use client';
 
-import { apiRequest as fetch } from '@/lib/api/client';
+import { apiErrorMessage } from '@/lib/api/client';
+import { logoutAndNavigate, useAuthLifecycle } from '@/lib/auth/lifecycle';
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -26,6 +27,8 @@ interface Props {
 
 export default function SupportSidebar({ email: _email, mobileOpen, onMobileClose }: Props) {
   const pathname = usePathname();
+  const auth = useAuthLifecycle();
+  const [logoutError, setLogoutError] = useState('');
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('lioran_support_sidebar_collapsed') === 'true';
@@ -40,8 +43,13 @@ export default function SupportSidebar({ email: _email, mobileOpen, onMobileClos
   }
 
   async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    window.location.href = '/login';
+    if (auth.status === 'logging-out') return;
+    setLogoutError('');
+    try {
+      await logoutAndNavigate();
+    } catch (error) {
+      setLogoutError(apiErrorMessage(error, 'Sign out failed. Please try again.'));
+    }
   }
 
   return (
@@ -134,14 +142,16 @@ export default function SupportSidebar({ email: _email, mobileOpen, onMobileClos
         <div className="p-3 border-t border-[var(--border)] mt-auto bg-[var(--sidebar-bg)]">
           <button
             onClick={handleLogout}
+            disabled={auth.status === 'logging-out'}
             title={collapsed ? 'Sign out' : undefined}
             className={`sidebar-link w-full text-left text-red-500 hover:text-red-600 hover:bg-red-500/10 rounded-lg cursor-pointer ${
               collapsed ? 'justify-center px-0' : 'px-3.5'
             }`}
           >
             <LogOut className="w-4 h-4 shrink-0 text-red-500" />
-            {!collapsed && <span className="text-xs font-medium">Sign Out</span>}
+            {!collapsed && <span className="text-xs font-medium">{auth.status === 'logging-out' ? 'Signing Out…' : 'Sign Out'}</span>}
           </button>
+          {logoutError && !collapsed && <p className="mt-2 px-3 text-[11px] text-red-500" role="alert">{logoutError}</p>}
         </div>
       </aside>
 
@@ -211,10 +221,11 @@ export default function SupportSidebar({ email: _email, mobileOpen, onMobileClos
             <div className="p-3 border-t border-[var(--border)] mt-auto bg-[var(--sidebar-bg)]">
               <button
                 onClick={handleLogout}
+                disabled={auth.status === 'logging-out'}
                 className="sidebar-link w-full text-left text-red-500 hover:text-red-600 hover:bg-red-500/10 px-3.5 rounded-lg cursor-pointer"
               >
                 <LogOut className="w-4 h-4 shrink-0 text-red-500" />
-                <span className="text-xs font-medium">Sign Out</span>
+                <span className="text-xs font-medium">{auth.status === 'logging-out' ? 'Signing Out…' : 'Sign Out'}</span>
               </button>
             </div>
           </aside>

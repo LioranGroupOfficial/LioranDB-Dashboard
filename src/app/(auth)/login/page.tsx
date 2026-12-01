@@ -1,14 +1,13 @@
 'use client';
 
 import { apiFetch, apiErrorMessage, isApiError } from '@/lib/api/client';
+import { beginAuthentication, fetchAuthoritativeSession, isCurrentAuthGeneration, markAuthenticated, markUnauthenticated } from '@/lib/auth/lifecycle';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -19,6 +18,7 @@ export default function LoginPage() {
     e.preventDefault();
     setError('');
     setLoading(true);
+    const generation = beginAuthentication();
 
     try {
       await apiFetch('/api/auth/login', {
@@ -27,9 +27,19 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
 
-      router.push('/');
-      router.refresh();
+      const session = await fetchAuthoritativeSession();
+      if (!isCurrentAuthGeneration(generation)) return;
+      if (!session.authenticated || !session.user) {
+        throw new Error('The backend did not return an authenticated session.');
+      }
+      markAuthenticated(session.user);
+
+      // A full navigation discards the previous App Router tree and its
+      // router cache. The dashboard then hydrates from the authoritative
+      // backend session, rather than from account A's client tree.
+      if (typeof window !== 'undefined') window.location.replace('/');
     } catch (error) {
+      if (isCurrentAuthGeneration(generation)) markUnauthenticated();
       const requestId = isApiError(error) && error.requestId ? ` Reference: ${error.requestId}` : '';
       setError(`${apiErrorMessage(error, 'Sign in failed. Please try again.')}${requestId}`);
     } finally {

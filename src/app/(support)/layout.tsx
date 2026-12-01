@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { requireApiSession } from '@/lib/api/session';
 import SupportShell from '@/components/layout/SupportShell';
 
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
   title: {
     default: 'Support Engineering Console',
@@ -19,7 +21,7 @@ export default async function SupportLayout({
   const user = await requireApiSession(['admin', 'support']);
 
   return (
-    <SupportShell email={user.email}>
+    <SupportShell user={user}>
       {children}
     </SupportShell>
   );
