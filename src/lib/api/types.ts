@@ -12,6 +12,7 @@ export interface ApiSessionUser {
 
 export interface AuthMeResponse {
   authenticated: boolean;
+  csrfToken?: string;
   user?: ApiSessionUser;
 }
 

@@ -78,10 +78,10 @@ let csrfTokenCache: string | undefined;
 let csrfTokenInvalidated = false;
 let csrfBootstrap: Promise<string | undefined> | null = null;
 
-function csrfTokenFromCookie(): string | undefined {
-  if (typeof document === 'undefined') return undefined;
-  const match = document.cookie.match(/(?:^|;\s*)liorandb_csrf=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : undefined;
+function csrfTokenFromJson(body: unknown): string | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const value = (body as { csrfToken?: unknown }).csrfToken;
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
 function isCsrfFailure(body: unknown): boolean {
@@ -93,7 +93,7 @@ function isCsrfFailure(body: unknown): boolean {
 }
 
 async function ensureCsrfToken(): Promise<string> {
-  const existing = csrfTokenInvalidated ? undefined : csrfTokenCache || csrfTokenFromCookie();
+  const existing = csrfTokenInvalidated ? undefined : csrfTokenCache;
   if (existing) return existing;
   if (typeof window === 'undefined') throw new ApiConfigurationError();
 
@@ -106,22 +106,13 @@ async function ensureCsrfToken(): Promise<string> {
         headers: { Accept: 'application/json' },
       });
 
-      // Preferred contract: keep the cookie host-only and expose the matching
-      // token through a CORS-readable response header.
-      const responseToken = response.headers.get('X-CSRF-Token')?.trim();
+      // The backend keeps the CSRF cookie host-only on api.liorandb.com and
+      // returns the matching token in the /api/auth/me JSON response.
+      const responseToken = csrfTokenFromJson(await response.json().catch(() => undefined));
       if (responseToken) {
         csrfTokenCache = responseToken;
         csrfTokenInvalidated = false;
         return responseToken;
-      }
-
-      // Also support a same-site Domain=.liorandb.com cookie if the backend
-      // elects to use that contract instead of an exposed response header.
-      const cookieToken = csrfTokenFromCookie();
-      if (cookieToken) {
-        csrfTokenCache = cookieToken;
-        csrfTokenInvalidated = false;
-        return cookieToken;
       }
 
       return undefined;

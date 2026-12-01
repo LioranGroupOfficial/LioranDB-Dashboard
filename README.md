@@ -24,7 +24,7 @@ npm run build
 
 Runtime configuration is supplied through `.env.local` or the deployment environment. Key names are intentionally not accompanied by values in documentation. The frontend commonly needs `NEXT_PUBLIC_API_URL`; backend-only keys must remain in the Nest deployment.
 
-The browser CSRF contract requires `GET /api/auth/me` to return the token in a CORS-exposed `X-CSRF-Token` response header while keeping the matching `liorandb_csrf` cookie host-only, or alternatively to set that cookie with `Domain=.liorandb.com`. The frontend sends the token as `X-CSRF-Token` with `credentials: 'include'`, never stores it in localStorage, and fails closed when it cannot acquire it. The backend must also scope the session cookie so Next server-rendered requests can receive and forward it, or server-side session hydration remains unverified.
+The browser CSRF contract requires `GET /api/auth/me` to return the matching `csrfToken` in its JSON response while keeping the `liorandb_csrf` cookie host-only on `api.liorandb.com`. The frontend keeps that token in memory and sends it as `X-CSRF-Token` with `credentials: 'include'`; it never reads the cross-subdomain cookie or stores the token in localStorage, and fails closed when the JSON token is missing. The backend must also scope the session cookie so Next server-rendered requests can receive and forward it, or server-side session hydration remains unverified.
 
 ## Staged deployment and rollback
 
