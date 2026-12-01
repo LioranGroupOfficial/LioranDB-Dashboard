@@ -42,6 +42,31 @@ function csrfToken(): string | undefined {
   return match ? decodeURIComponent(match[1]) : undefined;
 }
 
+let csrfBootstrap: Promise<void> | null = null;
+
+async function ensureCsrfToken(): Promise<string | undefined> {
+  const existing = csrfToken();
+  if (existing) return existing;
+  if (typeof window === 'undefined') return undefined;
+
+  if (!csrfBootstrap) {
+    csrfBootstrap = fetch(apiUrl('/api/auth/me'), {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    })
+      .then(() => undefined)
+      .catch(() => undefined)
+      .finally(() => {
+        csrfBootstrap = null;
+      });
+  }
+
+  await csrfBootstrap;
+  return csrfToken();
+}
+
 function isJsonBody(body: unknown): body is object {
   return !!body && typeof body === 'object' && !(body instanceof FormData) && !(body instanceof Blob) && !(body instanceof ArrayBuffer);
 }
@@ -71,7 +96,7 @@ export async function apiRequest(path: string, options: ApiFetchOptions = {}): P
     headers.set('Content-Type', 'application/json');
   }
   if (method !== 'GET' && method !== 'HEAD') {
-    const token = csrfToken();
+    const token = await ensureCsrfToken();
     if (token && !headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', token);
   }
 
