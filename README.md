@@ -11,7 +11,7 @@ Browser and Server Component requests use the typed client in `src/lib/api/`:
 - `NEXT_PUBLIC_API_URL` configures the public Nest origin.
 - Browser requests use credentialed cookies and the CSRF double-submit token when present.
 - Server requests forward the incoming session cookie and use `cache: 'no-store'` for private data.
-- Next API routes remain temporarily available as a rollback/BFF boundary until every route family has a verified Nest replacement.
+- Authentication requests go directly to the Nest origin; the removed Next auth handlers must not be used as a fallback.
 
 Do not put backend credentials, Razorpay secrets, SMTP credentials, control-plane tokens or database connection secrets in this repository or any `NEXT_PUBLIC_*` variable. Only public browser configuration belongs in `NEXT_PUBLIC_API_URL` and, where required by the checkout SDK, the public Razorpay key returned by the backend.
 
@@ -24,12 +24,14 @@ npm run build
 
 Runtime configuration is supplied through `.env.local` or the deployment environment. Key names are intentionally not accompanied by values in documentation. The frontend commonly needs `NEXT_PUBLIC_API_URL`; backend-only keys must remain in the Nest deployment.
 
+The browser CSRF contract requires `GET /api/auth/me` to return the token in a CORS-exposed `X-CSRF-Token` response header while keeping the matching `liorandb_csrf` cookie host-only, or alternatively to set that cookie with `Domain=.liorandb.com`. The frontend sends the token as `X-CSRF-Token` with `credentials: 'include'`, never stores it in localStorage, and fails closed when it cannot acquire it. The backend must also scope the session cookie so Next server-rendered requests can receive and forward it, or server-side session hydration remains unverified.
+
 ## Staged deployment and rollback
 
 1. Deploy Nest with the compatible session secret, cookie settings, CORS allowlist and backend environment configuration.
 2. Set `NEXT_PUBLIC_API_URL` to the backend origin and verify `/api/auth/me`, customer instance reads, billing reads and low-risk mutations in staging.
 3. Cut over route families through the existing `/api` paths or the configured backend origin one at a time.
-4. Keep the Next API handlers and scheduled-work boundary available until payment/webhook, provisioning, Studio, support and admin parity are verified.
+4. Keep unrelated Next API handlers and scheduled-work boundaries available until payment/webhook, provisioning, Studio, support and admin parity are verified.
 5. Roll back by restoring the previous frontend deployment or clearing `NEXT_PUBLIC_API_URL`; do not delete data or reset cookies as part of rollback.
 
 ## Known blockers before destructive cleanup

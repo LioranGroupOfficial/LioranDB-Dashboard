@@ -1,6 +1,6 @@
 'use client';
 
-import { apiRequest as fetch } from '@/lib/api/client';
+import { apiFetch, apiErrorMessage, isApiError } from '@/lib/api/client';
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -21,23 +21,17 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/login', {
+      await apiFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error || 'Sign in failed. Please check your credentials.');
-        return;
-      }
-
       router.push('/');
       router.refresh();
-    } catch {
-      setError('An unexpected error occurred. Please try again.');
+    } catch (error) {
+      const requestId = isApiError(error) && error.requestId ? ` Reference: ${error.requestId}` : '';
+      setError(`${apiErrorMessage(error, 'Sign in failed. Please try again.')}${requestId}`);
     } finally {
       setLoading(false);
     }

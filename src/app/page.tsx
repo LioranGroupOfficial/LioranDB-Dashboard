@@ -1,8 +1,8 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser } from '@/lib/auth/session';
+import { getApiSession } from '@/lib/api/session';
 
 export default async function HomePage() {
-  const user = await getCurrentUser();
+  const user = await getApiSession();
 
   if (!user) {
     redirect('/login');
