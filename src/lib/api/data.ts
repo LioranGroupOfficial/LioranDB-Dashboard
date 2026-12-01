@@ -28,6 +28,22 @@ export interface ApiInstance {
   databaseUsers?: Array<{ username: string; role?: string; status?: string; createdAt?: string; password?: string }>;
 }
 
+export interface CustomerDashboardSummary {
+  instanceCounts: {
+    total: number;
+    active: number;
+    backups: number;
+  };
+  outstandingInvoices: {
+    count: number;
+    totalPaise: number;
+  };
+  billingEstimate: {
+    totalEstimatedPaise?: number;
+  };
+  recentInstances: ApiInstance[];
+}
+
 export const getCustomerInstances = cache(async () => {
   const response = await apiServerFetch<{ instances?: ApiInstance[] }>('/api/instances');
   return response.instances || [];
@@ -41,4 +57,9 @@ export const getCustomerInvoices = cache(async () => {
 export const getCustomerEstimate = cache(async () => {
   const response = await apiServerFetch<{ estimate: Record<string, unknown> }>('/api/billing/estimate');
   return response.estimate;
+});
+
+export const getCustomerDashboardSummary = cache(async () => {
+  const response = await apiServerFetch<{ success: boolean; summary: CustomerDashboardSummary }>('/api/customer/dashboard/summary');
+  return response.summary;
 });
