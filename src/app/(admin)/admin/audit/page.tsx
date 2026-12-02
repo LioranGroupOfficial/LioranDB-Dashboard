@@ -1,17 +1,55 @@
 import { requireRole } from '@/lib/auth/guards';
-import { connectToDatabase, AuditLog } from '@/lib/db';
+import { connectToDatabase, AuditLog, ObjectId } from '@/lib/db';
+import Link from 'next/link';
 
 export const metadata = { title: 'Audit Log — Admin' };
 
-export default async function AdminAuditPage() {
+interface AuditCursor {
+  createdAt: string;
+  id: string;
+}
+
+function decodeCursor(value: string | undefined): AuditCursor | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as Partial<AuditCursor>;
+    if (typeof parsed.createdAt !== 'string' || typeof parsed.id !== 'string' || !ObjectId.isValid(parsed.id)) return null;
+    const date = new Date(parsed.createdAt);
+    return Number.isNaN(date.getTime()) ? null : { createdAt: date.toISOString(), id: parsed.id };
+  } catch {
+    return null;
+  }
+}
+
+function encodeCursor(cursor: AuditCursor): string {
+  return Buffer.from(JSON.stringify(cursor)).toString('base64url');
+}
+
+export default async function AdminAuditPage({ searchParams }: { searchParams: Promise<{ cursor?: string }> }) {
   await requireRole('admin');
   await connectToDatabase();
 
-  const logs = await AuditLog.find()
+  const cursor = decodeCursor((await searchParams).cursor);
+  const filter = cursor
+    ? {
+        $or: [
+          { createdAt: { $lt: new Date(cursor.createdAt) } },
+          { createdAt: new Date(cursor.createdAt), _id: { $lt: new ObjectId(cursor.id) } },
+        ],
+      }
+    : {};
+
+  const fetchedLogs = await AuditLog.find(filter)
     .populate('actorId', 'email role')
-    .sort({ createdAt: -1 })
-    .limit(100)
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(11)
     .lean();
+  const hasNextPage = fetchedLogs.length > 10;
+  const logs = fetchedLogs.slice(0, 10);
+  const lastLog = logs[logs.length - 1];
+  const nextCursor = hasNextPage && lastLog
+    ? encodeCursor({ createdAt: new Date(lastLog.createdAt).toISOString(), id: lastLog._id.toString() })
+    : null;
 
   return (
     <div className="space-y-6">
@@ -19,7 +57,7 @@ export default async function AdminAuditPage() {
         <div>
           <h1 className="text-2xl font-semibold text-[var(--text-primary)]">System Audit Log</h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Immutable, append-only security and administrative audit trail (showing latest 100 entries)
+            Immutable, append-only security and administrative audit trail (10 entries per page)
           </p>
         </div>
       </div>
@@ -70,6 +108,13 @@ export default async function AdminAuditPage() {
           </tbody>
         </table>
       </div>
+      {nextCursor && (
+        <div className="flex justify-end">
+          <Link href={`/admin/audit?cursor=${encodeURIComponent(nextCursor)}`} className="btn-secondary px-3 py-2 text-xs">
+            Next page
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

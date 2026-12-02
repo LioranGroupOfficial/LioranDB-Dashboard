@@ -5,12 +5,15 @@ import {
   apiRequest,
   clearAuthClientState,
   cancelAuthenticatedRequests,
+  ApiError,
+  ApiNetworkError,
   type ApiFetchOptions,
 } from '@/lib/api/client';
 import {
   acceptAuthenticatedSession,
   completeLogout,
   createInitialAuthState,
+  failAuthentication,
   restoreAfterLogoutFailure,
   startAuthenticating,
   startLoggingOut,
@@ -52,7 +55,23 @@ export function markUnauthenticated(): void {
 }
 
 export function markAuthenticated(user: ApiSessionUser): void {
+  if (state.status === 'logging-out') return;
   publish(acceptAuthenticatedSession(state.generation, user));
+}
+
+export function markAuthenticationFailure(generation: number, error: unknown): void {
+  if (!isCurrentAuthGeneration(generation)) return;
+
+  if (error instanceof ApiError && (error.kind === 'invalid-credentials' || error.kind === 'session-expired')) {
+    publish(completeLogout(generation));
+    return;
+  }
+
+  const status = error instanceof ApiNetworkError
+    || (error instanceof ApiError && (error.kind === 'backend-unavailable' || error.kind === 'database-auth-failure'))
+    ? 'backend-unavailable'
+    : 'request-failed';
+  publish(failAuthentication(generation, status));
 }
 
 export function beginLogout(): number {

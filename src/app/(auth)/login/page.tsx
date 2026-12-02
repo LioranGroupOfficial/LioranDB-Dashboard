@@ -1,11 +1,12 @@
 'use client';
 
-import { apiFetch, apiErrorMessage, isApiError } from '@/lib/api/client';
-import { beginAuthentication, fetchAuthoritativeSession, isCurrentAuthGeneration, markAuthenticated, markUnauthenticated } from '@/lib/auth/lifecycle';
+import { apiFetch, apiErrorMessage, apiErrorReference } from '@/lib/api/client';
+import { beginAuthentication, fetchAuthoritativeSession, isCurrentAuthGeneration, markAuthenticated, markAuthenticationFailure } from '@/lib/auth/lifecycle';
+import type { ApiSessionUser } from '@/lib/api/types';
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -21,13 +22,18 @@ export default function LoginPage() {
     const generation = beginAuthentication();
 
     try {
-      await apiFetch('/api/auth/login', {
+      const loginResult = await apiFetch<{ authenticated?: boolean; user?: ApiSessionUser }>('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
 
-      const session = await fetchAuthoritativeSession();
+      // Prefer an authoritative user returned by login when the Nest
+      // contract provides one. Older deployments return only success, so the
+      // fallback /me call remains required for those deployments.
+      const session = loginResult.user
+        ? { authenticated: loginResult.authenticated !== false, user: loginResult.user }
+        : await fetchAuthoritativeSession();
       if (!isCurrentAuthGeneration(generation)) return;
       if (!session.authenticated || !session.user) {
         throw new Error('The backend did not return an authenticated session.');
@@ -39,11 +45,13 @@ export default function LoginPage() {
       // backend session, rather than from account A's client tree.
       if (typeof window !== 'undefined') window.location.replace('/');
     } catch (error) {
-      if (isCurrentAuthGeneration(generation)) markUnauthenticated();
-      const requestId = isApiError(error) && error.requestId ? ` Reference: ${error.requestId}` : '';
-      setError(`${apiErrorMessage(error, 'Sign in failed. Please try again.')}${requestId}`);
+      // A response from a superseded attempt must not overwrite the current
+      // attempt's state or error message.
+      if (!isCurrentAuthGeneration(generation)) return;
+      markAuthenticationFailure(generation, error);
+      setError(`${apiErrorMessage(error, 'Sign in failed. Please try again.')}${apiErrorReference(error)}`);
     } finally {
-      setLoading(false);
+      if (isCurrentAuthGeneration(generation)) setLoading(false);
     }
   }
 

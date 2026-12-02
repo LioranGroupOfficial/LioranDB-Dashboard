@@ -34,5 +34,5 @@ export function DetailSkeleton() {
 }
 
 export function ErrorWidget({ message, onRetry }: { message: string; onRetry?: () => void }) {
-  return <div role="status" className="card border-dashed p-5 text-sm"><p className="font-semibold text-[var(--text-strong)]">Information temporarily unavailable</p><p className="mt-1 text-xs text-[var(--text-muted)]">{message}</p>{onRetry ? <button type="button" onClick={onRetry} className="btn-secondary mt-3 min-h-[34px] px-3 py-1.5 text-xs">Retry</button> : null}</div>;
+  return <div role="alert" className="card border-dashed p-5 text-sm"><p className="font-semibold text-[var(--text-strong)]">Information temporarily unavailable</p><p className="mt-1 text-xs text-[var(--text-muted)]">{message}</p>{onRetry ? <button type="button" onClick={onRetry} className="btn-secondary mt-3 min-h-[34px] px-3 py-1.5 text-xs">Retry</button> : null}</div>;
 }

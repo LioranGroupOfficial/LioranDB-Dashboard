@@ -1,6 +1,6 @@
 'use client';
 
-import { apiRequest as fetch } from '@/lib/api/client';
+import { apiFetch, apiErrorMessage, apiErrorReference } from '@/lib/api/client';
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -59,15 +59,17 @@ export default function VerifyAccountClient({ userEmail, isEmailVerified }: Prop
       }
 
       // 2. Create order on backend
-      const res = await fetch('/api/account-verification/create-order', {
+      const data = await apiFetch<{
+        verified?: boolean;
+        orderId: string;
+        amountPaise: number;
+        currency?: string;
+        keyId: string;
+        user?: { name?: string; email?: string; phone?: string };
+      }>('/api/account-verification/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to initialize verification order.');
-      }
 
       if (data.verified) {
         router.push('/dashboard');
@@ -102,7 +104,7 @@ export default function VerifyAccountClient({ userEmail, isEmailVerified }: Prop
         handler: async (response: RazorpaySuccessResponse) => {
           setLoading(true);
           try {
-            const confirmRes = await fetch('/api/account-verification/confirm', {
+            await apiFetch('/api/account-verification/confirm', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -112,17 +114,11 @@ export default function VerifyAccountClient({ userEmail, isEmailVerified }: Prop
               }),
             });
 
-            const confirmData = await confirmRes.json();
-            if (!confirmRes.ok) {
-              throw new Error(confirmData.error || 'Payment verification failed.');
-            }
-
             // Redirect to dashboard on success
             router.push('/dashboard');
             router.refresh();
           } catch (confirmErr: unknown) {
-            const msg = confirmErr instanceof Error ? confirmErr.message : 'Confirmation error';
-            setError(msg);
+            setError(`${apiErrorMessage(confirmErr, 'Payment verification failed.')}${apiErrorReference(confirmErr)}`);
             setLoading(false);
           }
         },
@@ -131,8 +127,7 @@ export default function VerifyAccountClient({ userEmail, isEmailVerified }: Prop
       const rzp = new (window as unknown as { Razorpay: new (opts: RazorpayOptions) => { open: () => void } }).Razorpay(options);
       rzp.open();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'An unexpected payment error occurred.';
-      setError(msg);
+      setError(`${apiErrorMessage(err, 'An unexpected payment error occurred.')}${apiErrorReference(err)}`);
       setLoading(false);
     }
   }
@@ -143,8 +138,7 @@ export default function VerifyAccountClient({ userEmail, isEmailVerified }: Prop
     setCheckingStatus(true);
 
     try {
-      const res = await fetch('/api/account-verification/status');
-      const data = await res.json();
+      const data = await apiFetch<{ verified?: boolean }>('/api/account-verification/status');
 
       if (data.verified) {
         router.push('/dashboard');
@@ -153,16 +147,20 @@ export default function VerifyAccountClient({ userEmail, isEmailVerified }: Prop
       }
 
       setInfoMessage('No completed payment was detected yet. Please click "Pay ₹30 & Verify Account" to complete verification.');
-    } catch {
-      setError('Unable to check payment status. Please try again.');
+    } catch (error) {
+      setError(`${apiErrorMessage(error, 'Unable to check payment status. Please try again.')}${apiErrorReference(error)}`);
     } finally {
       setCheckingStatus(false);
     }
   }
 
   async function handleSignOut() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    window.location.href = '/login';
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+      window.location.replace('/login');
+    } catch (error) {
+      setError(`${apiErrorMessage(error, 'Sign out failed. Please try again.')}${apiErrorReference(error)}`);
+    }
   }
 
   return (

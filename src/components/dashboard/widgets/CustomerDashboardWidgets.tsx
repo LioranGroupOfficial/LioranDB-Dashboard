@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Activity, AlertCircle, ArrowRight, Database, Receipt, Server, ShieldCheck, Plus, ExternalLink } from 'lucide-react';
 import { getCustomerDashboardSummary, type CustomerDashboardSummary } from '@/lib/api/data';
+import { apiErrorMessage, apiErrorReference } from '@/lib/api/client';
 import { formatPaiseToRupees, getPlan } from '@/lib/plans';
 import { ErrorWidget } from '@/components/dashboard/skeletons';
 
@@ -37,14 +38,17 @@ function DatabaseListWidget({ summary }: { summary: CustomerDashboardSummary }) 
 }
 
 export async function CustomerDashboardSummaryWidgets() {
-  try {
-    // The summary endpoint is the bounded initial-render contract. Fetch it
-    // once and share its result across every dashboard section.
-    const summary = await getCustomerDashboardSummary();
-    return <><UnpaidInvoiceBanner summary={summary} /><div className="grid grid-cols-2 gap-4 lg:grid-cols-4"><InstanceMetricWidget summary={summary} /><BillingMetricWidget summary={summary} /><InvoiceMetricWidget summary={summary} /><BackupMetricWidget summary={summary} /></div><DatabaseListWidget summary={summary} /></>;
-  } catch {
-    return <ErrorWidget message="Dashboard summary is temporarily unavailable." />;
+  // The summary endpoint is the bounded initial-render contract. Fetch it
+  // once and share its result across every dashboard section.
+  const result = await getCustomerDashboardSummary()
+    .then((summary) => ({ summary }))
+    .catch((error: unknown) => ({ error }));
+  if ('error' in result) {
+    return <ErrorWidget message={`${apiErrorMessage(result.error, 'Dashboard summary is temporarily unavailable.')}${apiErrorReference(result.error)}`} />;
   }
+
+  const summary = result.summary;
+  return <><UnpaidInvoiceBanner summary={summary} /><div className="grid grid-cols-2 gap-4 lg:grid-cols-4"><InstanceMetricWidget summary={summary} /><BillingMetricWidget summary={summary} /><InvoiceMetricWidget summary={summary} /><BackupMetricWidget summary={summary} /></div><DatabaseListWidget summary={summary} /></>;
 }
 
 export function DashboardActions() { return <div className="flex items-center gap-2 self-start sm:self-auto"><Link href="/database/create" className="btn-primary"><Plus className="h-3.5 w-3.5" />Create Database</Link><a href="https://studio.liorandb.com" target="_blank" rel="noopener noreferrer" className="btn-secondary"><span>Open Studio</span><ExternalLink className="h-3.5 w-3.5" /></a></div>; }

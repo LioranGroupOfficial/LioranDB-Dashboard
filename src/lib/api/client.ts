@@ -7,21 +7,85 @@ export type ApiErrorBody = {
   [key: string]: unknown;
 };
 
+export type ApiErrorKind =
+  | 'invalid-credentials'
+  | 'account-deactivated'
+  | 'session-expired'
+  | 'csrf-failed'
+  | 'database-auth-failure'
+  | 'backend-unavailable'
+  | 'request-failed';
+
+function isSafeDisplayMessage(value: unknown): value is string {
+  return typeof value === 'string'
+    && value.trim().length > 0
+    && value.length <= 240
+    && !/\r|\n|\b(?:at|stack|traceback)\b|(?:node_modules|src[\\/]|\.tsx?\b|\.js\b)/i.test(value);
+}
+
+function classifyApiError(status: number, body: ApiErrorBody): ApiErrorKind {
+  const code = typeof body.code === 'string' ? body.code.toUpperCase() : '';
+  const serverText = [body.code, body.error, body.message]
+    .filter((item): item is string => typeof item === 'string')
+    .join(' ')
+    .toLowerCase();
+
+  if (code === 'INVALID_CREDENTIALS' || code === 'INVALID_PASSWORD' || code === 'INVALID_EMAIL_PASSWORD') {
+    return 'invalid-credentials';
+  }
+  if (code === 'ACCOUNT_DEACTIVATED' || /deactivat(?:ed|ion)/i.test(serverText)) {
+    return 'account-deactivated';
+  }
+  if (code === 'LDB_AUTH_REQUIRED' || code === 'DATABASE_AUTHENTICATION_FAILED' || code === 'DB_AUTH_FAILURE') {
+    return 'database-auth-failure';
+  }
+  if (isCsrfFailure(body)) return 'csrf-failed';
+  if (status === 401) return 'session-expired';
+  if (status >= 500 || status === 408 || status === 429) return 'backend-unavailable';
+  return 'request-failed';
+}
+
+function safeMessageForApiError(status: number, body: ApiErrorBody, kind: ApiErrorKind): string {
+  switch (kind) {
+    case 'invalid-credentials':
+      return 'Invalid email or password.';
+    case 'account-deactivated':
+      return 'This account has been deactivated. Please contact support.';
+    case 'session-expired':
+      return 'Your session has expired. Please sign in again.';
+    case 'csrf-failed':
+      return 'Secure request setup failed. Please refresh the page and try again.';
+    case 'database-auth-failure':
+      return 'The authentication service could not verify your session because its database is unavailable. Please try again shortly.';
+    case 'backend-unavailable':
+      return 'The authentication service is temporarily unavailable. Please try again shortly.';
+    default:
+      return isSafeDisplayMessage(body.error)
+        ? body.error
+        : isSafeDisplayMessage(body.message)
+        ? body.message
+        : `Request failed with status ${status}.`;
+  }
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly redirectTo?: string;
   readonly requestId?: string;
   readonly details: ApiErrorBody;
+  readonly kind: ApiErrorKind;
 
   constructor(status: number, body: ApiErrorBody = {}, requestId?: string) {
-    super(body.error || body.message || `Request failed with status ${status}`);
+    const kind = classifyApiError(status, body);
+    super(safeMessageForApiError(status, body, kind));
     this.name = 'ApiError';
     this.status = status;
     this.code = body.code;
     this.redirectTo = body.redirectTo;
     this.requestId = body.requestId || requestId;
     this.details = body;
+    this.kind = kind;
   }
 }
 
@@ -29,6 +93,7 @@ export type ApiNetworkFailureCategory = 'network' | 'cors' | 'timeout';
 
 export class ApiNetworkError extends Error {
   readonly category: ApiNetworkFailureCategory;
+  readonly kind = 'backend-unavailable' as const;
 
   constructor(category: ApiNetworkFailureCategory) {
     super(
@@ -43,6 +108,7 @@ export class ApiNetworkError extends Error {
 
 export class ApiConfigurationError extends Error {
   readonly code = 'CSRF_TOKEN_UNAVAILABLE';
+  readonly kind = 'csrf-failed' as const;
 
   constructor() {
     super('Secure request setup is unavailable. Please refresh the page and try again.');
@@ -51,6 +117,7 @@ export class ApiConfigurationError extends Error {
 }
 
 export class StaleAuthRequestError extends Error {
+  readonly kind = 'stale-auth-request' as const;
   constructor() {
     super('The authentication session changed while the request was in flight.');
     this.name = 'StaleAuthRequestError';
@@ -209,16 +276,27 @@ export async function apiRequest(path: string, options: ApiFetchOptions = {}): P
 
   if (isJsonBody(body)) headers.set('Content-Type', 'application/json');
   if (method !== 'GET' && method !== 'HEAD' && !headers.has('X-CSRF-Token')) {
-    headers.set('X-CSRF-Token', await ensureCsrfToken());
+    try {
+      headers.set('X-CSRF-Token', await ensureCsrfToken());
+    } catch (error) {
+      if (requestGeneration !== authGeneration) throw new StaleAuthRequestError();
+      throw error;
+    }
   }
 
-  const response = await requestWithTimeout(apiUrl(path), {
-    ...options,
-    method,
-    headers,
-    credentials: 'include',
-    body: isJsonBody(body) ? JSON.stringify(body) : (body as BodyInit | null | undefined),
-  });
+  let response: Response;
+  try {
+    response = await requestWithTimeout(apiUrl(path), {
+      ...options,
+      method,
+      headers,
+      credentials: 'include',
+      body: isJsonBody(body) ? JSON.stringify(body) : (body as BodyInit | null | undefined),
+    });
+  } catch (error) {
+    if (requestGeneration !== authGeneration) throw new StaleAuthRequestError();
+    throw error;
+  }
 
   if (requestGeneration !== authGeneration) throw new StaleAuthRequestError();
 
@@ -265,5 +343,13 @@ export function isApiError(error: unknown): error is ApiError {
 }
 
 export function apiErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof ApiError || error instanceof Error ? error.message || fallback : fallback;
+  if (error instanceof ApiError || error instanceof ApiNetworkError || error instanceof ApiConfigurationError) {
+    return error.message || fallback;
+  }
+  return fallback;
+}
+
+export function apiErrorReference(error: unknown): string {
+  const requestId = error instanceof ApiError ? error.requestId : undefined;
+  return requestId && /^[A-Za-z0-9._:-]{1,128}$/.test(requestId) ? ` Reference: ${requestId}` : '';
 }

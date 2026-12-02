@@ -1,6 +1,6 @@
 'use client';
 
-import { apiRequest as fetch } from '@/lib/api/client';
+import { apiFetch, apiErrorMessage, apiErrorReference, isApiError } from '@/lib/api/client';
 
 import { useState } from 'react';
 import Link from 'next/link';
@@ -18,21 +18,20 @@ export default function ForgotPasswordPage() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/forgot-password', {
+      await apiFetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
       });
 
-      // Always show success to prevent email enumeration
-      if (res.ok || res.status === 429) {
+      setSubmitted(true);
+    } catch (error) {
+      // Preserve the enumeration-safe response for rate limiting.
+      if (isApiError(error) && error.status === 429) {
         setSubmitted(true);
       } else {
-        const data = await res.json();
-        setError(data.error || 'Something went wrong. Please try again.');
+        setError(`${apiErrorMessage(error, 'Something went wrong. Please try again.')}${apiErrorReference(error)}`);
       }
-    } catch {
-      setError('An unexpected error occurred. Please try again.');
     } finally {
       setLoading(false);
     }

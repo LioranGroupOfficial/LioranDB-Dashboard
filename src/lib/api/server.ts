@@ -18,6 +18,7 @@ export async function apiServerFetch<T = unknown>(path: string, options: ApiFetc
     if (csrfToken) forwardedHeaders.set('X-CSRF-Token', csrfToken);
   }
   forwardedHeaders.set('cache-control', 'no-store');
+  forwardedHeaders.set('pragma', 'no-cache');
 
   return apiFetch<T>(path, {
     ...options,
@@ -32,7 +33,18 @@ function selectForwardedCookies(cookieHeader: string | null): string | undefined
     .split(';')
     .map((part) => part.trim())
     .filter((part) => /^(liorandb_session|liorandb_csrf)=/.test(part));
-  return allowed.length ? allowed.join('; ') : undefined;
+  if (!allowed.length) return undefined;
+
+  // A browser can temporarily send both a host-only and an old domain cookie
+  // with the same name during migration. Forward one deterministic value so
+  // the backend never receives an ambiguous session identity. Cookie order is
+  // browser-defined; the backend must still expire any legacy duplicate.
+  const firstByName = new Map<string, string>();
+  for (const entry of allowed) {
+    const name = entry.slice(0, entry.indexOf('='));
+    if (!firstByName.has(name)) firstByName.set(name, entry);
+  }
+  return Array.from(firstByName.values()).join('; ');
 }
 
 function getCookie(cookieHeader: string | undefined, name: string): string | undefined {

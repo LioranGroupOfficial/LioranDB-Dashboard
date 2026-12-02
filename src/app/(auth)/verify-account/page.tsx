@@ -7,6 +7,8 @@ export const metadata = {
   description: 'Complete one-time ₹30 account verification payment to activate your LCS account.',
 };
 
+export const dynamic = 'force-dynamic';
+
 export default async function VerifyAccountPage() {
   const sessionUser = await requireApiSession(undefined, false);
   if (sessionUser.accountVerified) {

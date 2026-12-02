@@ -1,6 +1,6 @@
 'use client';
 
-import { apiRequest as fetch } from '@/lib/api/client';
+import { apiFetch, apiErrorMessage, apiErrorReference } from '@/lib/api/client';
 
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -46,23 +46,16 @@ function ResetPasswordForm() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/reset-password', {
+      await apiFetch('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, password, confirmPassword }),
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error || 'Password reset failed. Please try again.');
-        return;
-      }
-
       setSuccess(true);
       setTimeout(() => router.push('/login'), 3000);
-    } catch {
-      setError('An unexpected error occurred. Please try again.');
+    } catch (error) {
+      setError(`${apiErrorMessage(error, 'Password reset failed. Please try again.')}${apiErrorReference(error)}`);
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,6 @@
 'use client';
 
-import { apiRequest as fetch } from '@/lib/api/client';
+import { apiFetch, apiErrorMessage, apiErrorReference, isApiError } from '@/lib/api/client';
 
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -63,23 +63,16 @@ export default function VerifyEmailPage() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/verify-email', {
+      await apiFetch('/api/auth/verify-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ otp: code }),
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error || 'Verification failed. Please try again.');
-        return;
-      }
-
       router.push('/verify-account');
       router.refresh();
-    } catch {
-      setError('An unexpected error occurred. Please try again.');
+    } catch (error) {
+      setError(`${apiErrorMessage(error, 'Verification failed. Please try again.')}${apiErrorReference(error)}`);
     } finally {
       setLoading(false);
     }
@@ -91,23 +84,17 @@ export default function VerifyEmailPage() {
     setSuccess('');
 
     try {
-      const res = await fetch('/api/auth/resend-otp', { method: 'POST' });
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error || 'Failed to resend code.');
-        if (data.cooldownSeconds) {
-          setResendCooldown(data.cooldownSeconds);
-        }
-        return;
-      }
+      await apiFetch('/api/auth/resend-otp', { method: 'POST' });
 
       setSuccess('A new verification code has been sent to your email.');
       setResendCooldown(60);
       setOtp(['', '', '', '', '', '']);
       inputs.current[0]?.focus();
-    } catch {
-      setError('Failed to resend code. Please try again.');
+    } catch (error) {
+      if (isApiError(error) && typeof error.details.cooldownSeconds === 'number') {
+        setResendCooldown(error.details.cooldownSeconds);
+      }
+      setError(`${apiErrorMessage(error, 'Failed to resend code. Please try again.')}${apiErrorReference(error)}`);
     } finally {
       setResendLoading(false);
     }
