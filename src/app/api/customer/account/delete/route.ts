@@ -16,7 +16,6 @@ import {
   PasswordReset,
 } from '@/lib/db';
 import { createAuditLog } from '@/lib/audit';
-import { clearSession } from '@/lib/auth/session';
 import { createApiError } from '@/lib/errors';
 import { formatPaiseToRupees } from '@/lib/plans';
 import { getCustomerMonthEstimate } from '@/lib/billing';
@@ -134,9 +133,6 @@ export async function DELETE(_req: NextRequest) {
 
     // 7. Permanently delete the User document
     await User.findByIdAndDelete(sessionUser.userId);
-
-    // 8. Destroy active session cookie
-    await clearSession();
 
     return NextResponse.json({
       success: true,

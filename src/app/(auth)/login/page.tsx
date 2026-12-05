@@ -2,7 +2,6 @@
 
 import { apiFetch, apiErrorMessage, apiErrorReference } from '@/lib/api/client';
 import { beginAuthentication, fetchAuthoritativeSession, isCurrentAuthGeneration, markAuthenticated, markAuthenticationFailure } from '@/lib/auth/lifecycle';
-import type { ApiSessionUser } from '@/lib/api/types';
 
 import { useState } from 'react';
 import Link from 'next/link';
@@ -17,23 +16,24 @@ export default function LoginPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setError('');
     setLoading(true);
     const generation = beginAuthentication();
+    const submittedEmail = email.trim();
+    const submittedPassword = password;
 
     try {
-      const loginResult = await apiFetch<{ authenticated?: boolean; user?: ApiSessionUser }>('/api/auth/login', {
+      await apiFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: submittedEmail, password: submittedPassword }),
       });
 
-      // Prefer an authoritative user returned by login when the Nest
-      // contract provides one. Older deployments return only success, so the
-      // fallback /me call remains required for those deployments.
-      const session = loginResult.user
-        ? { authenticated: loginResult.authenticated !== false, user: loginResult.user }
-        : await fetchAuthoritativeSession();
+      // Login only proves that credentials were accepted. The session identity
+      // is always read back from Nest so an incomplete/legacy login payload can
+      // never become frontend authentication state.
+      const session = await fetchAuthoritativeSession();
       if (!isCurrentAuthGeneration(generation)) return;
       if (!session.authenticated || !session.user) {
         throw new Error('The backend did not return an authenticated session.');

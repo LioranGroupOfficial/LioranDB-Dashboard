@@ -5,7 +5,6 @@ import { verifyRazorpaySignature, fetchRazorpayPayment } from '@/lib/razorpay';
 import { createAuditLog } from '@/lib/audit';
 import { createNotification } from '@/lib/notifications';
 import { createApiError } from '@/lib/errors';
-import { getSession } from '@/lib/auth/session';
 
 export async function POST(req: NextRequest) {
   try {
@@ -141,18 +140,10 @@ export async function POST(req: NextRequest) {
       { upsert: true }
     );
 
-    // 5. Update session
-    try {
-      const session = await getSession();
-      if (session && session.userId === sessionUser.userId) {
-        session.accountVerified = true;
-        await session.save();
-      }
-    } catch {
-      // Session save error is non-fatal; DB is authoritative
-    }
+    // NestJS /api/auth/me derives accountVerified from the authoritative user
+    // record. Do not mutate a second Next.js session cookie here.
 
-    // 6. Audit logs & notification
+    // 5. Audit logs & notification
     await createAuditLog({
       userId: sessionUser.userId,
       actorId: sessionUser.userId,

@@ -5,7 +5,6 @@ import { fetchRazorpayOrderPayments } from '@/lib/razorpay';
 import { createAuditLog } from '@/lib/audit';
 import { createNotification } from '@/lib/notifications';
 import { createApiError } from '@/lib/errors';
-import { getSession } from '@/lib/auth/session';
 
 export async function GET(req: NextRequest) {
   try {
@@ -71,16 +70,6 @@ export async function GET(req: NextRequest) {
               notes: 'Reconciled via Status Check API',
             },
           });
-
-          try {
-            const session = await getSession();
-            if (session && session.userId === sessionUser.userId) {
-              session.accountVerified = true;
-              await session.save();
-            }
-          } catch {
-            // Non-fatal
-          }
 
           await createAuditLog({
             userId: sessionUser.userId,

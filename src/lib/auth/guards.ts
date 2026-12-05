@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser, SessionData } from './session';
-import type { UserRole, IUser } from '../db/models/User';
-import { connectToDatabase, User } from '../db';
+import type { UserRole } from '../api/types';
+import { getApiSession } from '../api/session';
+import type { ApiSessionUser } from '../api/types';
 import { AccountVerificationRequiredError } from '../errors';
 
 export class AuthorizationError extends Error {
@@ -17,21 +17,18 @@ export class AuthorizationError extends Error {
  * Existing customers with accountRegistrationPaid or accountVerification.feePaid are verified.
  */
 export function isAccountVerified(
-  user: Partial<IUser> | { role?: string; accountVerification?: { feePaid?: boolean }; accountRegistrationPaid?: boolean } | null | undefined
+  user: Partial<ApiSessionUser> | { role?: string; accountVerified?: boolean } | null | undefined
 ): boolean {
   if (!user) return false;
-  if (user.role === 'admin' || user.role === 'support') return true;
-  if (user.accountVerification?.feePaid === true) return true;
-  if (user.accountRegistrationPaid === true) return true;
-  return false;
+  return user.role === 'admin' || user.role === 'support' || user.accountVerified === true;
 }
 
 /**
  * Requires a logged-in user. Redirects to /login if not authenticated.
  * Use in Server Components and Server Actions.
  */
-export async function requireUser(): Promise<SessionData> {
-  const user = await getCurrentUser();
+export async function requireUser(): Promise<ApiSessionUser> {
+  const user = await getApiSession();
   if (!user) {
     redirect('/login');
   }
@@ -41,7 +38,7 @@ export async function requireUser(): Promise<SessionData> {
 /**
  * Requires a logged-in user with a verified email.
  */
-export async function requireVerifiedUser(): Promise<SessionData> {
+export async function requireVerifiedUser(): Promise<ApiSessionUser> {
   const user = await requireUser();
   if (!user.emailVerified) {
     redirect('/verify-email');
@@ -53,14 +50,10 @@ export async function requireVerifiedUser(): Promise<SessionData> {
  * Requires a logged-in user with verified email AND paid account verification fee.
  * Redirects to /verify-account if the ₹30 fee has not been paid.
  */
-export async function requireAccountVerifiedUser(): Promise<SessionData> {
+export async function requireAccountVerifiedUser(): Promise<ApiSessionUser> {
   const user = await requireVerifiedUser();
-  if (user.role === 'customer') {
-    await connectToDatabase();
-    const dbUser = await User.findById(user.userId).select('accountVerification accountRegistrationPaid role').lean();
-    if (!isAccountVerified(dbUser as unknown as IUser)) {
-      redirect('/verify-account');
-    }
+  if (user.role === 'customer' && !isAccountVerified(user)) {
+    redirect('/verify-account');
   }
   return user;
 }
@@ -68,14 +61,14 @@ export async function requireAccountVerifiedUser(): Promise<SessionData> {
 /**
  * Standard customer guard: verified email and account verification required.
  */
-export async function requireRegisteredUser(): Promise<SessionData> {
+export async function requireRegisteredUser(): Promise<ApiSessionUser> {
   return requireAccountVerifiedUser();
 }
 
 /**
  * Requires a specific role. Use in Server Components (redirects on failure).
  */
-export async function requireRole(role: UserRole): Promise<SessionData> {
+export async function requireRole(role: UserRole): Promise<ApiSessionUser> {
   const user = await requireUser();
   if (user.role !== role) {
     redirect('/dashboard');
@@ -86,7 +79,7 @@ export async function requireRole(role: UserRole): Promise<SessionData> {
 /**
  * Requires any of the specified roles.
  */
-export async function requireAnyRole(roles: UserRole[]): Promise<SessionData> {
+export async function requireAnyRole(roles: UserRole[]): Promise<ApiSessionUser> {
   const user = await requireUser();
   if (!roles.includes(user.role)) {
     redirect('/dashboard');
@@ -97,8 +90,8 @@ export async function requireAnyRole(roles: UserRole[]): Promise<SessionData> {
 /**
  * For API Route Handlers - throws if not authenticated.
  */
-export async function requireUserAPI(): Promise<SessionData> {
-  const user = await getCurrentUser();
+export async function requireUserAPI(): Promise<ApiSessionUser> {
+  const user = await getApiSession();
   if (!user) {
     throw new AuthorizationError('Authentication required');
   }
@@ -108,7 +101,7 @@ export async function requireUserAPI(): Promise<SessionData> {
 /**
  * For API Route Handlers - throws if not authenticated or email unverified.
  */
-export async function requireVerifiedUserAPI(): Promise<SessionData> {
+export async function requireVerifiedUserAPI(): Promise<ApiSessionUser> {
   const user = await requireUserAPI();
   if (!user.emailVerified) {
     throw new AuthorizationError('Email verification required');
@@ -120,23 +113,19 @@ export async function requireVerifiedUserAPI(): Promise<SessionData> {
  * For API Route Handlers - throws if account verification fee is unpaid.
  * Returns 403 with structured payload.
  */
-export async function requireAccountVerifiedUserAPI(): Promise<SessionData> {
+export async function requireAccountVerifiedUserAPI(): Promise<ApiSessionUser> {
   const user = await requireVerifiedUserAPI();
-  if (user.role === 'customer') {
-    await connectToDatabase();
-    const dbUser = await User.findById(user.userId).select('accountVerification accountRegistrationPaid role').lean();
-    if (!isAccountVerified(dbUser as unknown as IUser)) {
-      throw new AccountVerificationRequiredError('Complete the one-time ₹30 account verification payment.');
-    }
+  if (user.role === 'customer' && !isAccountVerified(user)) {
+    throw new AccountVerificationRequiredError('Complete the one-time ₹30 account verification payment.');
   }
   return user;
 }
 
-export async function requireRegisteredUserAPI(): Promise<SessionData> {
+export async function requireRegisteredUserAPI(): Promise<ApiSessionUser> {
   return requireAccountVerifiedUserAPI();
 }
 
-export async function requireRoleAPI(role: UserRole): Promise<SessionData> {
+export async function requireRoleAPI(role: UserRole): Promise<ApiSessionUser> {
   const user = await requireUserAPI();
   if (user.role !== role) {
     throw new AuthorizationError(`Requires role: ${role}`);
@@ -144,15 +133,15 @@ export async function requireRoleAPI(role: UserRole): Promise<SessionData> {
   return user;
 }
 
-export async function requireAdmin(): Promise<SessionData> {
+export async function requireAdmin(): Promise<ApiSessionUser> {
   return requireRole('admin');
 }
 
-export async function requireAdminAPI(): Promise<SessionData> {
+export async function requireAdminAPI(): Promise<ApiSessionUser> {
   return requireRoleAPI('admin');
 }
 
-export async function requireAnyRoleAPI(roles: UserRole[]): Promise<SessionData> {
+export async function requireAnyRoleAPI(roles: UserRole[]): Promise<ApiSessionUser> {
   const user = await requireUserAPI();
   if (!roles.includes(user.role)) {
     throw new AuthorizationError(`Requires one of roles: ${roles.join(', ')}`);
