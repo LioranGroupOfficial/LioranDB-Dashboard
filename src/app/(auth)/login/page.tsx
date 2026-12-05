@@ -1,9 +1,10 @@
 'use client';
 
 import { apiFetch, apiErrorMessage, apiErrorReference, initializeCsrfProtection } from '@/lib/api/client';
-import { beginAuthentication, fetchAuthoritativeSession, isCurrentAuthGeneration, markAuthenticated, markAuthenticationFailure } from '@/lib/auth/lifecycle';
+import { beginAuthentication, fetchAuthoritativeSession, isCurrentAuthGeneration, markAuthenticated, markAuthenticationFailure, recordAuthNavigation } from '@/lib/auth/lifecycle';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 
@@ -14,6 +15,8 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [csrfReady, setCsrfReady] = useState(false);
+  const submitLock = useRef(false);
+  const router = useRouter();
 
   useEffect(() => {
     let active = true;
@@ -32,7 +35,8 @@ export default function LoginPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (loading) return;
+    if (submitLock.current) return;
+    submitLock.current = true;
     setError('');
     setLoading(true);
     const generation = beginAuthentication();
@@ -75,7 +79,8 @@ export default function LoginPage() {
         : session.user.accountVerified
         ? '/dashboard'
         : '/verify-account';
-      if (typeof window !== 'undefined') window.location.replace(destination);
+      recordAuthNavigation('LoginPage', destination, 'login and authoritative session confirmation completed', session.user);
+      router.replace(destination);
     } catch (error) {
       // A response from a superseded attempt must not overwrite the current
       // attempt's state or error message.
@@ -83,7 +88,10 @@ export default function LoginPage() {
       markAuthenticationFailure(generation, error);
       setError(`${apiErrorMessage(error, 'Sign in failed. Please try again.')}${apiErrorReference(error)}`);
     } finally {
-      if (isCurrentAuthGeneration(generation)) setLoading(false);
+      if (isCurrentAuthGeneration(generation)) {
+        submitLock.current = false;
+        setLoading(false);
+      }
     }
   }
 

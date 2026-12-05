@@ -4,6 +4,7 @@ export type AuthLifecycleStatus =
   | 'initializing'
   | 'unauthenticated'
   | 'authenticating'
+  | 'signing-up'
   | 'authenticated'
   | 'logging-out'
   | 'unavailable';
@@ -20,6 +21,10 @@ export function createInitialAuthState(): AuthLifecycleState {
 
 export function startAuthenticating(generation: number): AuthLifecycleState {
   return { status: 'authenticating', user: null, generation };
+}
+
+export function startSigningUp(generation: number): AuthLifecycleState {
+  return { status: 'signing-up', user: null, generation };
 }
 
 export function acceptAuthenticatedSession(generation: number, user: ApiSessionUser): AuthLifecycleState {
@@ -46,7 +51,8 @@ export function canCommitAuthResponse(state: AuthLifecycleState, generation: num
 
 export function failAuthentication(
   generation: number,
-  _reason: 'backend-unavailable' | 'request-failed',
+  reason: 'backend-unavailable' | 'request-failed',
 ): AuthLifecycleState {
+  void reason;
   return { status: 'unavailable', user: null, generation };
 }

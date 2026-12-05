@@ -5,6 +5,7 @@ import {
   apiRequest,
   clearAuthClientState,
   cancelAuthenticatedRequests,
+  getAuthGeneration,
   ApiError,
   ApiNetworkError,
   ApiRequestAbortedError,
@@ -17,6 +18,7 @@ import {
   failAuthentication,
   restoreAfterLogoutFailure,
   startAuthenticating,
+  startSigningUp,
   startLoggingOut,
   type AuthLifecycleState,
 } from './state';
@@ -26,6 +28,7 @@ const initialState = createInitialAuthState();
 
 let state = initialState;
 const listeners = new Set<() => void>();
+let authoritativeSessionRequest: { generation: number; promise: Promise<AuthMeResponse> } | null = null;
 
 function publish(next: AuthLifecycleState): void {
   state = next;
@@ -48,6 +51,12 @@ export function useAuthLifecycle(): AuthLifecycleState {
 export function beginAuthentication(): number {
   const generation = clearAuthClientState();
   publish(startAuthenticating(generation));
+  return generation;
+}
+
+export function beginSignup(): number {
+  const generation = clearAuthClientState();
+  publish(startSigningUp(generation));
   return generation;
 }
 
@@ -88,10 +97,40 @@ export function isCurrentAuthGeneration(generation: number): boolean {
 }
 
 export async function fetchAuthoritativeSession(options: ApiFetchOptions = {}): Promise<AuthMeResponse> {
-  return apiFetch<AuthMeResponse>('/api/auth/me', {
+  const generation = getAuthGeneration();
+  const existingRequest = authoritativeSessionRequest;
+  if (existingRequest && existingRequest.generation === generation) return existingRequest.promise;
+  const promise = apiFetch<AuthMeResponse>('/api/auth/me', {
     ...options,
     method: 'GET',
     cache: 'no-store',
+  });
+  authoritativeSessionRequest = { generation, promise };
+  void promise.then(() => {
+    if (authoritativeSessionRequest?.promise === promise) authoritativeSessionRequest = null;
+  }, () => {
+    if (authoritativeSessionRequest?.promise === promise) authoritativeSessionRequest = null;
+  });
+  return promise;
+}
+
+function authDiagnosticsEnabled(): boolean {
+  return process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_AUTH_NAV_DIAGNOSTICS === '1';
+}
+
+export function recordAuthNavigation(component: string, destination: string, reason: string, user?: ApiSessionUser | null): void {
+  if (!authDiagnosticsEnabled() || typeof window === 'undefined') return;
+  const correlationId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `auth-${Date.now()}`;
+  console.debug('[auth-navigation]', {
+    component,
+    currentRoute: window.location.pathname,
+    destination,
+    authState: state.status,
+    authGeneration: state.generation,
+    userId: user?.userId ? `${user.userId.slice(0, 8)}…` : null,
+    reason,
+    requestCorrelationId: correlationId,
+    timestamp: new Date().toISOString(),
   });
 }
 

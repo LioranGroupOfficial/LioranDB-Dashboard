@@ -1,10 +1,12 @@
 'use client';
 
 import { apiFetch, apiErrorMessage, isApiError } from '@/lib/api/client';
+import { beginSignup, fetchAuthoritativeSession, isCurrentAuthGeneration, markAuthenticated, markAuthenticationFailure, recordAuthNavigation } from '@/lib/auth/lifecycle';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, AlertCircle, ShieldCheck } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 
 export default function SignupPage() {
   const [email, setEmail] = useState('');
@@ -15,28 +17,45 @@ export default function SignupPage() {
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const submitLock = useRef(false);
+  const router = useRouter();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitLock.current) return;
+    submitLock.current = true;
     setError('');
     setFieldErrors({});
 
     if (password !== confirmPassword) {
       setFieldErrors({ confirmPassword: 'Passwords do not match' });
+      submitLock.current = false;
       return;
     }
 
     setLoading(true);
+    const generation = beginSignup();
 
     try {
-      await apiFetch('/api/auth/signup', {
+      const signupResponse = await apiFetch<{ userId?: string }>('/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password, confirmPassword }),
       });
 
-      window.location.replace('/verify-email');
+      const session = await fetchAuthoritativeSession();
+      if (!isCurrentAuthGeneration(generation)) return;
+      if (!session.authenticated || !session.user) throw new Error('The backend did not return an authenticated signup session.');
+      if (signupResponse.userId && signupResponse.userId !== session.user.userId) {
+        throw new Error('The signup response identity did not match the authenticated session.');
+      }
+      markAuthenticated(session.user, generation);
+      const destination = !session.user.emailVerified ? '/verify-email' : session.user.accountVerified ? '/dashboard' : '/verify-account';
+      recordAuthNavigation('SignupPage', destination, 'signup and authoritative session confirmation completed', session.user);
+      router.replace(destination);
     } catch (error) {
+      if (!isCurrentAuthGeneration(generation)) return;
+      markAuthenticationFailure(generation, error);
       if (isApiError(error) && error.details.fieldErrors && typeof error.details.fieldErrors === 'object') {
         setFieldErrors(error.details.fieldErrors as Record<string, string>);
       } else {
@@ -44,7 +63,10 @@ export default function SignupPage() {
         setError(`${apiErrorMessage(error, 'Account creation failed. Please try again.')}${requestId}`);
       }
     } finally {
-      setLoading(false);
+      if (isCurrentAuthGeneration(generation)) {
+        submitLock.current = false;
+        setLoading(false);
+      }
     }
   }
 
