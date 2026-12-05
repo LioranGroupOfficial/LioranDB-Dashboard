@@ -15,7 +15,10 @@ const configuredApiOrigin = (() => {
 })();
 
 const nextConfig: NextConfig = {
-  output: 'standalone',
+  // Vercel's Next 16.3 build adapter currently conflicts with standalone
+  // tracing. Keep standalone output for Docker/self-hosting, while allowing
+  // Vercel to use its native build output and onBuildComplete integration.
+  output: process.env.VERCEL === '1' ? undefined : 'standalone',
   serverExternalPackages: ['@liorandb/driver'],
   experimental: {},
   async headers() {
