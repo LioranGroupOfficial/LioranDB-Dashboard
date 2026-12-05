@@ -1,0 +1,21 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { CalendarDays, FileText, Hash, Users } from 'lucide-react';
+import { apiErrorMessage, apiFetch } from '@/lib/api/client';
+import { AdminPageHeader, EmptyState, ErrorState, LoadingSkeleton, RefreshButton, StatusBadge } from './AdminDataPresentation';
+
+type Policy = Record<string, unknown>;
+const list = (payload: Record<string, unknown>) => Array.isArray(payload.policies) ? payload.policies as Policy[] : Array.isArray(payload.documents) ? payload.documents as Policy[] : [];
+const displayDate = (value: unknown) => value ? new Date(String(value)).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : 'Not provided';
+
+export default function AdminPoliciesClient() {
+  const [policies, setPolicies] = useState<Policy[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const load = useCallback(async () => { setLoading(true); setError(null); try { setPolicies(list(await apiFetch<Record<string, unknown>>('/api/admin/policies', { cache: 'no-store' }))); } catch (reason) { setError(apiErrorMessage(reason, 'Policies are temporarily unavailable.')); } finally { setLoading(false); } }, []);
+  useEffect(() => { void Promise.resolve().then(() => load()); }, [load]);
+  if (!policies && !error) return <LoadingSkeleton rows={3} />;
+  return <div className="space-y-5"><AdminPageHeader title="Legal policies" description="Version-controlled customer agreements and their acceptance coverage." action={<RefreshButton onClick={() => void load()} busy={loading} />} />{error ? <ErrorState message={error} onRetry={() => void load()} /> : policies?.length ? <div className="grid gap-4">{policies.map((policy, index) => { const id = String(policy._id || policy.id || policy.slug || index); const content = String(policy.content || ''); const accepted = policy.acceptanceCount ?? policy.acceptedCount ?? policy.acceptances; return <article key={id} className="card overflow-hidden"><div className="flex flex-col justify-between gap-4 p-5 md:flex-row"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><FileText className="h-4 w-4 text-[var(--text-muted)]" /><h2 className="text-base font-semibold text-[var(--text-strong)]">{String(policy.title || policy.slug || 'Policy')}</h2><StatusBadge value={policy.active === false ? 'Inactive' : 'Active'} /></div><p className="mt-2 font-mono text-[10px] text-[var(--text-muted)]">{String(policy.slug || 'No slug')} · v{String(policy.version || '—')}</p></div><div className="grid grid-cols-2 gap-5 text-xs md:text-right"><div><p className="flex items-center gap-1 text-[var(--text-muted)] md:justify-end"><CalendarDays className="h-3.5 w-3.5" />Effective</p><p className="mt-1 font-medium text-[var(--text-strong)]">{displayDate(policy.effectiveAt || policy.effective_at)}</p></div><div><p className="flex items-center gap-1 text-[var(--text-muted)] md:justify-end"><Users className="h-3.5 w-3.5" />Acceptances</p><p className="mt-1 font-medium text-[var(--text-strong)]">{accepted === undefined ? 'Unavailable' : String(accepted)}</p></div></div></div><div className="border-t border-[var(--border)] bg-[var(--surface-soft)] px-5 py-3"><button type="button" onClick={() => setExpanded(expanded === id ? null : id)} className="text-xs font-semibold text-[var(--text-strong)]">{expanded === id ? 'Hide policy content' : 'Read policy content'}</button>{expanded === id ? <div className="mt-3 space-y-3"><div className="max-h-80 overflow-y-auto rounded border border-[var(--border)] bg-[var(--background)] p-4 text-sm leading-6 text-[var(--text-secondary)] whitespace-pre-wrap">{content || 'No content returned by the policy API.'}</div><div className="flex flex-wrap items-center gap-4 text-[10px] text-[var(--text-muted)]"><span className="inline-flex items-center gap-1"><Hash className="h-3 w-3" />{String(policy.contentHash || 'Content hash unavailable')}</span><span>Last updated {displayDate(policy.updatedAt || policy.updated_at || policy.createdAt)}</span></div></div> : null}</div></article>; })}</div> : <EmptyState title="No policies returned" description="The policy service did not return any documents." />}</div>;
+}

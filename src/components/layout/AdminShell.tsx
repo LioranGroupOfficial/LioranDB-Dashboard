@@ -12,8 +12,15 @@ interface Props {
 
 export default function AdminShell({ children }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { user } = useAuthLifecycle();
-  if (!user) return null;
+  const auth = useAuthLifecycle();
+  const { user } = auth;
+
+  // AuthBoundary owns navigation policy; this shell only waits for the same
+  // authoritative client session and never reads backend cookies on the server.
+  if (auth.status === 'initializing' || auth.status === 'authenticating') {
+    return <div className="h-screen w-screen animate-pulse bg-[var(--background)]" aria-label="Loading admin" />;
+  }
+  if (!user || user.role !== 'admin') return null;
 
   return (
     <div className="h-screen h-[100dvh] w-screen overflow-hidden flex flex-row bg-[var(--background)]">

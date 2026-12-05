@@ -1,4 +1,4 @@
-import { apiServerFetch } from './server';
+import { apiFetch } from './client';
 
 export interface ApiInstance {
   _id?: string;
@@ -44,21 +44,21 @@ export interface CustomerDashboardSummary {
 }
 
 export const getCustomerInstances = async () => {
-  const response = await apiServerFetch<{ instances?: ApiInstance[] }>('/api/instances');
+  const response = await apiFetch<{ instances?: ApiInstance[] }>('/api/instances', { cache: 'no-store' });
   return response.instances || [];
 };
 
 export const getCustomerInvoices = async () => {
-  const response = await apiServerFetch<{ invoices?: Array<{ _id?: string; id?: string; totalPaise?: number; status?: string }> }>('/api/invoices');
+  const response = await apiFetch<{ invoices?: Array<{ _id?: string; id?: string; totalPaise?: number; status?: string }> }>('/api/invoices', { cache: 'no-store' });
   return response.invoices || [];
 };
 
 export const getCustomerEstimate = async () => {
-  const response = await apiServerFetch<{ estimate: Record<string, unknown> }>('/api/billing/estimate');
+  const response = await apiFetch<{ estimate: Record<string, unknown> }>('/api/billing/estimate', { cache: 'no-store' });
   return response.estimate;
 };
 
 export const getCustomerDashboardSummary = async () => {
-  const response = await apiServerFetch<{ success: boolean; summary: CustomerDashboardSummary }>('/api/customer/dashboard/summary');
+  const response = await apiFetch<{ success: boolean; summary: CustomerDashboardSummary }>('/api/customer/dashboard/summary', { cache: 'no-store' });
   return response.summary;
 };

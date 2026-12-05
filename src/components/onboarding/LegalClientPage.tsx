@@ -1,0 +1,5 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { apiFetch, apiErrorMessage } from '@/lib/api/client';
+import LegalAcceptanceForm from './LegalAcceptanceForm';
+export default function LegalClientPage() { const [policies, setPolicies] = useState<any[] | null>(null); const [error, setError] = useState(''); useEffect(() => { void apiFetch<any>('/api/customer/legal', { cache: 'no-store' }).then((data) => setPolicies(data.policies || data.documents || [])).catch((reason) => setError(apiErrorMessage(reason, 'Legal agreements are temporarily unavailable.'))); }, []); if (error) return <div className="card p-6 text-sm" role="alert">{error}</div>; if (!policies) return <div className="card min-h-48 animate-pulse" aria-label="Loading agreements" />; return <div className="space-y-6"><div><h1 className="text-2xl font-normal font-serif">Review Agreements</h1><p className="mt-1 text-xs text-[var(--text-secondary)]">Please read and accept the following agreements.</p></div><LegalAcceptanceForm policies={policies} allPreviouslyAccepted={policies.every((policy) => policy.accepted)} /></div>; }

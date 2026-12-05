@@ -275,7 +275,7 @@ async function ensureCsrfToken(): Promise<string> {
         );
       }
 
-      const responseToken = csrfTokenFromJson(responseBody);
+      const responseToken = csrfTokenFromJson(responseBody) || response.headers.get('X-CSRF-Token') || undefined;
       if (responseToken) {
         csrfTokenCache = responseToken;
         csrfTokenInvalidated = false;
@@ -329,6 +329,7 @@ export async function apiRequest(path: string, options: ApiFetchOptions = {}): P
   const headers = new Headers(options.headers);
   const method = (options.method || 'GET').toUpperCase();
   const body = options.body;
+  const authRetry = Boolean((options as ApiFetchOptions & { __authRetry?: boolean }).__authRetry);
 
   if (isJsonBody(body)) headers.set('Content-Type', 'application/json');
   if (method !== 'GET' && method !== 'HEAD' && !headers.has('X-CSRF-Token')) {
@@ -364,10 +365,10 @@ export async function apiRequest(path: string, options: ApiFetchOptions = {}): P
   const refreshable = code === 'ACCESS_TOKEN_EXPIRED';
   const methodIsReplaySafe = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
   const excludedAuthPath = /\/api\/auth\/(login|signup|logout|refresh)$/i.test(path);
-  if (refreshable && methodIsReplaySafe && !excludedAuthPath) {
+  if (refreshable && methodIsReplaySafe && !excludedAuthPath && !authRetry) {
     await refreshAccessToken(requestGeneration);
     if (requestGeneration !== authGeneration) throw new StaleAuthRequestError();
-    return apiRequest(path, { ...options, headers });
+    return apiRequest(path, { ...options, headers, __authRetry: true } as ApiFetchOptions & { __authRetry?: boolean });
   }
 
   if (response.status === 401 || response.status === 403) {
