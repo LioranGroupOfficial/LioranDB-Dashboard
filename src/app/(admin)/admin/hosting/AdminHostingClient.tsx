@@ -2,7 +2,7 @@
 
 import { apiRequest as fetch } from '@/lib/api/client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Server,
@@ -72,6 +72,34 @@ export default function AdminHostingClient({ initialNodes }: Props) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [loading, setLoading] = useState(false);
+  const [healthByNode, setHealthByNode] = useState<Record<string, { status: string; reachable: boolean; error?: { message: string } | null }>>({});
+  const [checkingNodeId, setCheckingNodeId] = useState<string | null>(null);
+  const healthControllers = useRef(new Map<string, AbortController>());
+
+  async function checkNodeHealth(nodeId: string, force = false) {
+    healthControllers.current.get(nodeId)?.abort();
+    const controller = new AbortController();
+    healthControllers.current.set(nodeId, controller);
+    setCheckingNodeId(nodeId);
+    try {
+      const res = await fetch(`/api/admin/hosting/${nodeId}/health${force ? '?force=true' : ''}`, { signal: controller.signal });
+      const data = await res.json();
+      if (data.health) setHealthByNode((current) => ({ ...current, [nodeId]: data.health }));
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setHealthByNode((current) => ({ ...current, [nodeId]: { status: 'unreachable', reachable: false, error: { message: 'Unable to connect to this instance.' } } }));
+      }
+    }
+    finally { if (healthControllers.current.get(nodeId) === controller) healthControllers.current.delete(nodeId); setCheckingNodeId((current) => current === nodeId ? null : current); }
+  }
+
+  useEffect(() => {
+    const poll = () => { if (document.visibilityState === 'visible') nodes.forEach((node) => void checkNodeHealth(node._id)); };
+    poll(); const pollTimer = setInterval(poll, 30000);
+    const onVisibility = () => { if (document.visibilityState === 'visible') poll(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => { clearInterval(pollTimer); document.removeEventListener('visibilitychange', onVisibility); healthControllers.current.forEach((controller) => controller.abort()); healthControllers.current.clear(); };
+  }, [nodes]);
 
   // Modals
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -724,12 +752,12 @@ export default function AdminHostingClient({ initialNodes }: Props) {
                         <div>
                           <span
                             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] text-[9px] font-mono font-semibold uppercase tracking-wider ${
-                              node.healthStatus === 'HEALTHY'
+                              (healthByNode[node._id]?.status || node.healthStatus) === 'healthy' || (healthByNode[node._id]?.status || node.healthStatus) === 'HEALTHY'
                                 ? 'bg-[var(--surface-2)] text-[var(--text-strong)] border border-[var(--border-strong)]'
                                 : 'bg-[var(--surface-soft)] text-[var(--text-muted)] border border-[var(--border)]'
                             }`}
                           >
-                            {node.healthStatus || 'UNKNOWN'}
+                            {checkingNodeId === node._id ? 'CHECKING' : (healthByNode[node._id]?.status || node.healthStatus || 'UNKNOWN').toUpperCase()}
                           </span>
                         </div>
                         {node.lastHealthCheckAt && (
@@ -739,6 +767,7 @@ export default function AdminHostingClient({ initialNodes }: Props) {
                             })}
                           </div>
                         )}
+                        {healthByNode[node._id]?.status === 'unreachable' ? <div className="mt-2 text-[10px] text-[var(--text-muted)]">Unable to connect to this instance. <button type="button" className="underline" onClick={() => void checkNodeHealth(node._id, true)} disabled={checkingNodeId === node._id}>Retry connection</button></div> : null}
                       </td>
 
                       <td className="px-4 py-3.5">
