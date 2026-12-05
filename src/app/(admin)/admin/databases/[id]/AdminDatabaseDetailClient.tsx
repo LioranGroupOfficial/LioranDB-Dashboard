@@ -41,6 +41,17 @@ export interface DatabaseDetailData {
   port: number;
   databaseName: string;
   status: string;
+  type?: string;
+  allocationMode?: string;
+  region?: string;
+  grpcUrl?: string;
+  grpcPort?: number;
+  controlPlaneEndpoint?: string;
+  storageQuotaBytes?: number;
+  storageUsedBytes?: number;
+  documentLimit?: number;
+  opsPerSecondLimit?: number;
+  hostingNode?: { name?: string; serverVersion?: string; region?: string; health?: string; status?: string; serverIdentity?: string; allocationStatus?: string; maxCapacity?: number; currentAssignedCount?: number; pendingReservations?: number; capacityRemaining?: number } | null;
   planId: string;
   planName?: string;
   hourlyRatePaise: number;
@@ -67,10 +78,10 @@ export interface DatabaseDetailData {
     updatedAt: string;
   }>;
   serverStatus: {
-    status: string;
-    version: string;
-    uptimeSeconds: number;
-    storageBytes: number;
+    status?: string;
+    version?: string;
+    uptimeSeconds?: number;
+    storageBytes?: number;
     documentCount?: number;
     databaseCount?: number;
     collectionCount?: number;
@@ -80,14 +91,14 @@ export interface DatabaseDetailData {
     engine?: string;
     state?: string;
   };
-  estimate: {
+  estimate?: {
     periodStart: string;
     periodEnd: string;
-    billableSeconds: number;
-    billableHours: number;
-    computeChargesPaise: number;
-    backupChargesPaise: number;
-    totalPaise: number;
+    billableSeconds?: number;
+    billableHours?: number;
+    computeChargesPaise?: number;
+    backupChargesPaise?: number;
+    totalPaise?: number;
   };
   auditLogs: Array<{
     _id: string;
@@ -108,6 +119,13 @@ interface Props {
 
 function adminConnectionUri(username: string, password: string, host: string, port: number): string {
   return buildLioranDBConnectionUri({ username, password, host, port });
+}
+
+function AuditMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
+  const allowed = ['reason', 'status', 'resource', 'action', 'source', 'requestId'];
+  const entries = allowed.filter((key) => metadata?.[key] !== undefined && metadata?.[key] !== null);
+  if (!entries.length) return <span className="text-[var(--text-muted)]">No additional details</span>;
+  return <div className="flex max-w-xs flex-wrap gap-1">{entries.map((key) => <span key={key} className="rounded border border-[var(--border)] bg-[var(--surface-soft)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]"><span className="font-semibold">{key}:</span> {String(metadata?.[key])}</span>)}</div>;
 }
 
 export default function AdminDatabaseDetailClient({ initialData }: Props) {
@@ -645,20 +663,20 @@ export default function AdminDatabaseDetailClient({ initialData }: Props) {
                 ) : null}
               </div>
               <p className="text-lg font-bold text-[var(--text-strong)] font-mono mt-2">
-                {formatPaiseToRupees(data.estimate.totalPaise)}
+                {data.estimate?.totalPaise === undefined ? 'Unavailable' : formatPaiseToRupees(data.estimate.totalPaise)}
               </p>
               <span className="text-[11px] text-[var(--text-muted)] mt-1 block font-mono">
-                {data.estimate.billableHours.toFixed(1)} hrs usage {data.couponDiscountPercentage ? `(${data.couponDiscountPercentage}% coupon applied)` : ''}
+                {data.estimate?.billableHours === undefined ? 'Usage unavailable' : `${data.estimate.billableHours.toFixed(1)} hrs usage ${data.couponDiscountPercentage ? `(${data.couponDiscountPercentage}% coupon applied)` : ''}`}
               </span>
             </div>
 
             <div className="card p-4">
               <span className="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)]">Storage / Docs</span>
               <p className="text-lg font-bold text-[var(--text-strong)] font-mono mt-2">
-                {(data.serverStatus.storageBytes / (1024 * 1024)).toFixed(1)} MB
+                {data.serverStatus.storageBytes === undefined ? 'Unavailable' : `${(data.serverStatus.storageBytes / (1024 * 1024)).toFixed(1)} MB`}
               </p>
               <span className="text-[11px] text-[var(--text-muted)] mt-1 block font-mono">
-                {(data.serverStatus.documentCount ?? data.serverStatus.collectionCount ?? 0).toLocaleString()} documents
+                {(data.serverStatus.documentCount ?? data.serverStatus.collectionCount) === undefined ? 'Document count unavailable' : `${(data.serverStatus.documentCount ?? data.serverStatus.collectionCount)!.toLocaleString()} documents`}
               </span>
             </div>
 
@@ -720,12 +738,32 @@ export default function AdminDatabaseDetailClient({ initialData }: Props) {
                   <span className="font-mono text-[var(--text-primary)] font-medium">{data.host}:{data.port}</span>
                 </div>
                 <div className="flex justify-between items-center py-1 border-b border-[var(--border)]">
+                  <span className="text-[var(--text-muted)]">Hosting node</span>
+                  <span className="font-mono text-[var(--text-primary)] font-medium">{data.hostingNode?.name || 'Unavailable'}</span>
+                </div>
+                <div className="flex justify-between items-center py-1 border-b border-[var(--border)]">
+                  <span className="text-[var(--text-muted)]">Server identity</span>
+                  <span className="font-mono text-[var(--text-primary)] font-medium">{data.hostingNode?.serverIdentity || 'Unavailable'}</span>
+                </div>
+                <div className="flex justify-between items-center py-1 border-b border-[var(--border)]">
                   <span className="text-[var(--text-muted)]">Database Name</span>
                   <span className="font-mono text-[var(--text-primary)] font-medium">{data.databaseName}</span>
                 </div>
                 <div className="flex justify-between items-center py-1 border-b border-[var(--border)]">
                   <span className="text-[var(--text-muted)]">Engine Core</span>
                   <span className="text-[var(--text-primary)] font-mono font-medium">{data.serverStatus.engine}</span>
+                </div>
+                <div className="flex justify-between items-center py-1 border-b border-[var(--border)]">
+                  <span className="text-[var(--text-muted)]">Allocation</span>
+                  <span className="text-[var(--text-primary)] font-mono font-medium">{data.allocationMode || data.type || 'Unavailable'}</span>
+                </div>
+                <div className="flex justify-between items-center py-1 border-b border-[var(--border)]">
+                  <span className="text-[var(--text-muted)]">Hosting region</span>
+                  <span className="text-[var(--text-primary)] font-medium">{data.region || data.hostingNode?.region || 'Unavailable'}</span>
+                </div>
+                <div className="flex justify-between items-center py-1 border-b border-[var(--border)]">
+                  <span className="text-[var(--text-muted)]">Storage allocation</span>
+                  <span className="text-[var(--text-primary)] font-mono font-medium">{data.storageQuotaBytes === undefined || data.storageUsedBytes === undefined ? 'Unavailable' : `${data.storageUsedBytes.toLocaleString()} / ${data.storageQuotaBytes.toLocaleString()} bytes`}</span>
                 </div>
                 <div className="flex justify-between items-center py-1 border-b border-[var(--border)]">
                   <span className="text-[var(--text-muted)]">Created At</span>
@@ -804,6 +842,10 @@ export default function AdminDatabaseDetailClient({ initialData }: Props) {
                   <Copy className="w-4 h-4" />
                 )}
               </button>
+            </div>
+            <div className="grid gap-3 pt-1 text-xs sm:grid-cols-2">
+              <div className="rounded border border-[var(--border)] p-3"><span className="text-[var(--text-muted)]">HTTPS / database endpoint</span><p className="mt-1 break-all font-mono text-[var(--text-primary)]">{data.controlPlaneEndpoint || `${data.host}:${data.port}`}</p></div>
+              <div className="rounded border border-[var(--border)] p-3"><span className="text-[var(--text-muted)]">gRPC endpoint</span><p className="mt-1 break-all font-mono text-[var(--text-primary)]">{data.grpcUrl && data.grpcPort ? `${data.grpcUrl}:${data.grpcPort}` : 'Unavailable'}</p></div>
             </div>
           </div>
         </div>
@@ -1187,7 +1229,7 @@ export default function AdminDatabaseDetailClient({ initialData }: Props) {
                         </td>
                         <td className="px-5 py-3">
                           <span className="text-[var(--text-secondary)] text-[11px] font-mono truncate max-w-xs block">
-                            {JSON.stringify(log.metadata || {})}
+                            <AuditMetadata metadata={log.metadata} />
                           </span>
                         </td>
                         <td className="px-5 py-3 text-[var(--text-muted)] font-mono text-[11px]">
