@@ -1,9 +1,9 @@
 'use client';
 
-import { apiFetch, apiErrorMessage, apiErrorReference } from '@/lib/api/client';
+import { apiFetch, apiErrorMessage, apiErrorReference, initializeCsrfProtection } from '@/lib/api/client';
 import { beginAuthentication, fetchAuthoritativeSession, isCurrentAuthGeneration, markAuthenticated, markAuthenticationFailure } from '@/lib/auth/lifecycle';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 
@@ -13,6 +13,22 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [csrfReady, setCsrfReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void initializeCsrfProtection().then(() => {
+      if (active) setCsrfReady(true);
+    }).catch((error) => {
+      // Do not authenticate or restore an identity here. Let a user-initiated
+      // submit retry bootstrap after a transient dependency failure.
+      if (active) {
+        setCsrfReady(true);
+        setError(apiErrorMessage(error, 'Secure sign-in setup is unavailable. Please try again.'));
+      }
+    });
+    return () => { active = false; };
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -129,7 +145,7 @@ export default function LoginPage() {
 
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || !csrfReady}
           className="btn-primary w-full mt-2 py-2"
         >
           {loading ? (

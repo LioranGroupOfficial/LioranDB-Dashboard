@@ -130,8 +130,21 @@ export type ApiFetchOptions = Omit<RequestInit, 'body'> & {
 
 const defaultApiUrl = process.env.NODE_ENV === 'production' ? 'https://api.liorandb.com' : 'http://localhost:5000';
 
-function resolveApiOrigin(): string {
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const hostname = new URL(origin).hostname.toLowerCase();
+    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
+export function resolveApiOrigin(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim() || defaultApiUrl;
+  // .env.local is intentionally loaded by Next during builds and can contain
+  // a developer API URL. Never allow that value into a production browser
+  // bundle or production CSP; production must use the HTTPS API origin.
+  if (process.env.NODE_ENV === 'production' && isLoopbackOrigin(configured)) return defaultApiUrl;
   try {
     // Use only the origin so https://api.liorandb.com/api cannot create
     // accidental /api/api/... requests.
@@ -169,13 +182,11 @@ export function cancelAuthenticatedRequests(): number {
   return authGeneration;
 }
 
-/** Clear only in-memory authentication client state. Browser cookies remain
- * under backend control and are never read or written here. */
+/** Clear only in-memory request/auth-generation state. The CSRF token is
+ * deliberately retained across login/logout transitions because it is not an
+ * authenticated identity and rotating it here creates a bootstrap race. */
 export function clearAuthClientState(): number {
   const generation = cancelAuthenticatedRequests();
-  csrfTokenCache = undefined;
-  csrfTokenInvalidated = true;
-  csrfBootstrap = null;
   return generation;
 }
 
@@ -246,6 +257,11 @@ async function ensureCsrfToken(): Promise<string> {
   const token = await csrfBootstrap;
   if (!token) throw new ApiConfigurationError();
   return token;
+}
+
+/** Bootstrap CSRF for an unauthenticated login page without changing auth state. */
+export async function initializeCsrfProtection(): Promise<void> {
+  await ensureCsrfToken();
 }
 
 function isJsonBody(body: unknown): body is object {

@@ -3,9 +3,14 @@ import type { NextConfig } from 'next';
 const configuredApiOrigin = (() => {
   const value = process.env.NEXT_PUBLIC_API_URL?.trim() || (process.env.NODE_ENV === 'production' ? 'https://api.liorandb.com' : 'http://localhost:5000');
   try {
-    return new URL(value).origin;
+    const origin = new URL(value).origin;
+    const hostname = new URL(origin).hostname.toLowerCase();
+    if (process.env.NODE_ENV === 'production' && ['localhost', '127.0.0.1', '::1'].includes(hostname)) {
+      return 'https://api.liorandb.com';
+    }
+    return origin;
   } catch {
-    return "'self'";
+    return process.env.NODE_ENV === 'production' ? 'https://api.liorandb.com' : "'self'";
   }
 })();
 
