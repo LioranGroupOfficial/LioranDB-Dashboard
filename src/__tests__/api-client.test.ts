@@ -1,4 +1,4 @@
-import { apiRequest, apiUrl } from '@/lib/api/client';
+import { apiRequest, apiUrl, ApiRequestAbortedError } from '@/lib/api/client';
 
 describe('NestJS API client boundary', () => {
   afterEach(() => {
@@ -38,5 +38,20 @@ describe('NestJS API client boundary', () => {
     expect(calls[1].init?.credentials).toBe('include');
     expect(new Headers(calls[1].init?.headers).get('X-CSRF-Token')).toBe('csrf-in-memory');
     delete (globalThis as { window?: unknown }).window;
+  });
+
+  it('keeps caller cancellation distinct from a backend outage', async () => {
+    const controller = new AbortController();
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      await new Promise<void>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      });
+      throw new Error('unreachable');
+    });
+
+    const request = apiRequest('/api/billing/estimate', { signal: controller.signal });
+    controller.abort();
+
+    await expect(request).rejects.toBeInstanceOf(ApiRequestAbortedError);
   });
 });

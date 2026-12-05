@@ -7,6 +7,7 @@ import {
   cancelAuthenticatedRequests,
   ApiError,
   ApiNetworkError,
+  ApiRequestAbortedError,
   type ApiFetchOptions,
 } from '@/lib/api/client';
 import {
@@ -62,6 +63,7 @@ export function markAuthenticated(user: ApiSessionUser, generation = state.gener
 
 export function markAuthenticationFailure(generation: number, error: unknown): void {
   if (!isCurrentAuthGeneration(generation)) return;
+  if (error instanceof ApiRequestAbortedError) return;
 
   if (error instanceof ApiError && (error.kind === 'invalid-credentials' || error.kind === 'session-expired')) {
     publish(completeLogout(generation));

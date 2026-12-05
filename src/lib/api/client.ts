@@ -106,6 +106,16 @@ export class ApiNetworkError extends Error {
   }
 }
 
+/** A caller- or lifecycle-cancelled request is not an authentication failure. */
+export class ApiRequestAbortedError extends Error {
+  readonly kind = 'request-aborted' as const;
+
+  constructor() {
+    super('The request was cancelled.');
+    this.name = 'ApiRequestAbortedError';
+  }
+}
+
 export class ApiConfigurationError extends Error {
   readonly code = 'CSRF_TOKEN_UNAVAILABLE';
   readonly kind = 'csrf-failed' as const;
@@ -340,6 +350,7 @@ async function requestWithTimeout(input: RequestInfo | URL, init: RequestInit): 
   const controller = new AbortController();
   activeRequestControllers.add(controller);
   let timedOut = false;
+  let callerAborted = Boolean(init.signal?.aborted);
   const timeoutId = setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -347,13 +358,17 @@ async function requestWithTimeout(input: RequestInfo | URL, init: RequestInit): 
   const callerSignal = init.signal;
   if (callerSignal) {
     if (callerSignal.aborted) controller.abort();
-    else callerSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    else callerSignal.addEventListener('abort', () => {
+      callerAborted = true;
+      controller.abort();
+    }, { once: true });
   }
 
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } catch (error) {
     if (error instanceof ApiConfigurationError || error instanceof ApiNetworkError) throw error;
+    if (callerAborted) throw new ApiRequestAbortedError();
     throw new ApiNetworkError(timedOut ? 'timeout' : 'network');
   } finally {
     clearTimeout(timeoutId);

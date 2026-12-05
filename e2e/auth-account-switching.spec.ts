@@ -27,6 +27,7 @@ function loadAccounts(): TestAccount[] {
 }
 
 const accounts = loadAccounts();
+const apiOrigin = process.env.NEXT_PUBLIC_API_URL || 'https://api.liorandb.com';
 
 test.describe('production authentication account switching', () => {
   test.skip(accounts.length < 5, 'Set AUTH_TEST_ACCOUNTS_JSON with disposable A-E accounts to run this production regression suite.');
@@ -44,6 +45,12 @@ test.describe('production authentication account switching', () => {
 
       await page.waitForURL((url) => url.pathname === account.destination, { timeout: 30_000 });
       expect(new URL(page.url()).pathname).toBe(account.destination);
+      const me = await page.evaluate(async (origin) => {
+        const response = await fetch(`${origin}/api/auth/me`, { credentials: 'include', cache: 'no-store' });
+        return response.json();
+      }, apiOrigin);
+      expect(me.authenticated).toBe(true);
+      expect(me.user?.email).toBe(account.email);
       if (previousEmail && previousEmail !== account.email) {
         await expect(page.locator('body')).not.toContainText(previousEmail);
       }

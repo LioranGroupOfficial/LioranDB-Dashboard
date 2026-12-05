@@ -1,6 +1,6 @@
 'use client';
 
-import { apiRequest as fetch, apiErrorMessage } from '@/lib/api/client';
+import { apiRequest, apiErrorMessage, ApiRequestAbortedError } from '@/lib/api/client';
 import { logoutAndNavigate, useAuthLifecycle } from '@/lib/auth/lifecycle';
 
 import { useState, useEffect } from 'react';
@@ -52,18 +52,32 @@ export default function CustomerSidebar({ mobileOpen, onMobileClose }: Props) {
   const [estimatedPaise, setEstimatedPaise] = useState<number | null>(null);
 
   useEffect(() => {
+    if (auth.status !== 'authenticated' || !auth.user?.userId) {
+      setEstimatedPaise(null);
+      return;
+    }
     const controller = new AbortController();
-    fetch('/api/billing/estimate', { signal: controller.signal })
-      .then((r) => r.json())
-      .then((d) => {
-        if (!controller.signal.aborted && typeof d.totalEstimatedPaise === 'number') {
-          setEstimatedPaise(d.totalEstimatedPaise);
+    void apiRequest('/api/billing/estimate', { signal: controller.signal })
+      .then((response) => response.json())
+      .then((body: unknown) => {
+        const estimate = body && typeof body === 'object' && 'estimate' in body
+          ? (body as { estimate?: unknown }).estimate
+          : body;
+        const totalEstimatedPaise = estimate && typeof estimate === 'object' && 'totalEstimatedPaise' in estimate
+          ? (estimate as { totalEstimatedPaise?: unknown }).totalEstimatedPaise
+          : undefined;
+        if (!controller.signal.aborted && typeof totalEstimatedPaise === 'number') {
+          setEstimatedPaise(totalEstimatedPaise);
         }
       })
-      .catch(() => {});
+      .catch((error: unknown) => {
+        // Billing is supplemental UI. Cancellation, backend errors, and an
+        // unavailable estimate must never mutate authentication state.
+        if (!(error instanceof ApiRequestAbortedError)) return;
+      });
 
     return () => controller.abort();
-  }, []);
+  }, [auth.status, auth.user?.userId]);
 
   function toggleCollapsed() {
     const next = !collapsed;
