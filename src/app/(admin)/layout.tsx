@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { requireApiSession } from '@/lib/api/session';
 import AdminShell from '@/components/layout/AdminShell';
 
 export const dynamic = 'force-dynamic';
@@ -18,11 +17,5 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await requireApiSession(['admin']);
-
-  return (
-    <AdminShell user={user}>
-      {children}
-    </AdminShell>
-  );
+  return <AdminShell>{children}</AdminShell>;
 }

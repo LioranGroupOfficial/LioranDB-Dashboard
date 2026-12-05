@@ -4,6 +4,7 @@ import './globals.css';
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || 'https://app.liorandb.com';
 
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import AuthBoundary from '@/components/auth/AuthBoundary';
 
 export const viewport: Viewport = {
   themeColor: [
@@ -83,7 +84,7 @@ export default function RootLayout({
         className="min-h-dvh bg-[var(--background)] text-[var(--text-primary)] font-sans antialiased transition-colors duration-150"
       >
         <ThemeProvider>
-          {children}
+          <AuthBoundary>{children}</AuthBoundary>
         </ThemeProvider>
       </body>
     </html>

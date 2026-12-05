@@ -5,14 +5,16 @@ import SupportSidebar from '@/components/layout/SupportSidebar';
 import AdminHeader from '@/components/layout/AdminHeader';
 import AuthLifecycleHydrator from '@/components/auth/AuthLifecycleHydrator';
 import type { ApiSessionUser } from '@/lib/api/types';
+import { useAuthLifecycle } from '@/lib/auth/lifecycle';
 
 interface Props {
   children: React.ReactNode;
-  user: ApiSessionUser;
 }
 
-export default function SupportShell({ children, user }: Props) {
+export default function SupportShell({ children }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { user } = useAuthLifecycle();
+  if (!user) return null;
 
   return (
     <div className="h-screen h-[100dvh] w-screen overflow-hidden flex flex-row bg-[var(--background)]">

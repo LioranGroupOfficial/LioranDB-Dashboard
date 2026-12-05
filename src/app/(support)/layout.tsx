@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { requireApiSession } from '@/lib/api/session';
 import SupportShell from '@/components/layout/SupportShell';
 
 export const dynamic = 'force-dynamic';
@@ -18,11 +17,5 @@ export default async function SupportLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await requireApiSession(['admin', 'support']);
-
-  return (
-    <SupportShell user={user}>
-      {children}
-    </SupportShell>
-  );
+  return <SupportShell>{children}</SupportShell>;
 }
