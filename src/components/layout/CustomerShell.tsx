@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import CustomerSidebar from '@/components/layout/CustomerSidebar';
 import CustomerHeader from '@/components/layout/CustomerHeader';
-import type { ApiSessionUser } from '@/lib/api/types';
 import { useAuthLifecycle } from '@/lib/auth/lifecycle';
+import FullScreenLoader from '@/components/auth/FullScreenLoader';
 
 interface Props {
   children: React.ReactNode;
@@ -12,7 +12,9 @@ interface Props {
 
 export default function CustomerShell({ children }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { user } = useAuthLifecycle();
+  const auth = useAuthLifecycle();
+  const { user } = auth;
+  if (auth.status === 'initializing' || auth.status === 'authenticating') return <FullScreenLoader />;
   if (!user) return null;
 
   return (

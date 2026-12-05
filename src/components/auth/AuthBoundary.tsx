@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { fetchAuthoritativeSession, markAuthenticated, markAuthenticationFailure, markUnauthenticated, recordAuthNavigation, useAuthLifecycle } from '@/lib/auth/lifecycle';
 import type { ApiSessionUser } from '@/lib/api/types';
+import FullScreenLoader from '@/components/auth/FullScreenLoader';
 
 const PUBLIC_PATHS = ['/login', '/signup', '/forgot-password', '/reset-password'];
 
@@ -30,7 +31,7 @@ function isAllowedPath(pathname: string, user: ApiSessionUser): boolean {
 }
 
 function LoadingShell() {
-  return <main className="flex min-h-screen items-center justify-center bg-[var(--background)] px-6"><div className="h-24 w-full max-w-md animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface-card)]" aria-label="Loading" /></main>;
+  return <FullScreenLoader />;
 }
 
 export default function AuthBoundary({ children }: { children: React.ReactNode }) {
@@ -84,7 +85,7 @@ export default function AuthBoundary({ children }: { children: React.ReactNode }
   }, [auth.generation, auth.status, auth.user, pathname, publicPath, router]);
 
   if (publicPath) return <>{children}</>;
-  if (auth.status === 'initializing' || auth.status === 'authenticating' || auth.status === 'signing-up' || auth.status === 'logging-out') return <LoadingShell />;
+  if (auth.status === 'initializing' || auth.status === 'authenticating') return <LoadingShell />;
   if (auth.status === 'unavailable') {
     return <main className="flex min-h-screen items-center justify-center bg-[var(--background)] px-6"><section className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface-card)] p-6 text-center"><h1 className="text-lg font-semibold">Authentication service unavailable</h1><p className="mt-2 text-sm text-[var(--text-secondary)]">We could not verify your session. Your account has not been signed out.</p><button className="btn-primary mt-4 px-4 py-2" onClick={() => window.location.reload()}>Try again</button></section></main>;
   }

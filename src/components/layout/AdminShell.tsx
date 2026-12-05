@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import AdminSidebar from '@/components/layout/AdminSidebar';
 import AdminHeader from '@/components/layout/AdminHeader';
-import type { ApiSessionUser } from '@/lib/api/types';
 import { useAuthLifecycle } from '@/lib/auth/lifecycle';
+import FullScreenLoader from '@/components/auth/FullScreenLoader';
 
 interface Props {
   children: React.ReactNode;
@@ -18,7 +18,7 @@ export default function AdminShell({ children }: Props) {
   // AuthBoundary owns navigation policy; this shell only waits for the same
   // authoritative client session and never reads backend cookies on the server.
   if (auth.status === 'initializing' || auth.status === 'authenticating') {
-    return <div className="h-screen w-screen animate-pulse bg-[var(--background)]" aria-label="Loading admin" />;
+    return <FullScreenLoader />;
   }
   if (!user || user.role !== 'admin') return null;
 
