@@ -100,11 +100,14 @@ export async function fetchAuthoritativeSession(options: ApiFetchOptions = {}): 
   const generation = getAuthGeneration();
   const existingRequest = authoritativeSessionRequest;
   if (existingRequest && existingRequest.generation === generation) return existingRequest.promise;
-  const promise = apiFetch<AuthMeResponse>('/api/auth/me', {
-    ...options,
-    method: 'GET',
-    cache: 'no-store',
-  });
+  const promise = (async () => {
+    const first = await apiFetch<AuthMeResponse>('/api/auth/me', { ...options, method: 'GET', cache: 'no-store' });
+    if (!first.authenticated && first.code === 'ACCESS_TOKEN_EXPIRED') {
+      await apiFetch('/api/auth/refresh', { method: 'POST', cache: 'no-store' });
+      return apiFetch<AuthMeResponse>('/api/auth/me', { ...options, method: 'GET', cache: 'no-store' });
+    }
+    return first;
+  })();
   authoritativeSessionRequest = { generation, promise };
   void promise.then(() => {
     if (authoritativeSessionRequest?.promise === promise) authoritativeSessionRequest = null;

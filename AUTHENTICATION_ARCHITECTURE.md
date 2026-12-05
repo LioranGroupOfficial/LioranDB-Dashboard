@@ -4,8 +4,9 @@
 
 NestJS at `NEXT_PUBLIC_API_URL` is the only authentication authority. The
 browser calls the API directly with `credentials: 'include'`; the browser
-stores the HttpOnly `liorandb_session` cookie and JavaScript never reads or
-writes it. `GET /api/auth/me` supplies the authoritative user and CSRF token.
+stores the backend-owned HttpOnly `liorandb_access` and `liorandb_refresh`
+cookies and JavaScript never reads or writes them. `GET /api/auth/me` supplies
+the authoritative user and CSRF token.
 
 ## Frontend changes
 
@@ -23,11 +24,10 @@ writes it. `GET /api/auth/me` supplies the authoritative user and CSRF token.
 
 ## Server Component compatibility
 
-The protected layouts and data pages currently perform server-side API fetches.
 An API host-only cookie on `api.liorandb.com` is not sent to
-`app.liorandb.com`, so Next.js Server Components cannot authenticate those
-requests with the stated host-only cookie policy. The frontend preserves the
-existing server guards and does not invent a second authority.
+`app.liorandb.com`, so protected personalized data loaders must fetch in the
+browser. The dashboard summary now follows that model: the shell renders
+first, then the browser API client loads protected data with a skeleton.
 
 To retain these SSR paths, deployment needs one reviewed compatible boundary:
 

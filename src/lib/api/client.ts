@@ -40,6 +40,8 @@ function classifyApiError(status: number, body: ApiErrorBody): ApiErrorKind {
     return 'database-auth-failure';
   }
   if (isCsrfFailure(body)) return 'csrf-failed';
+  if (code === 'ACCESS_TOKEN_EXPIRED') return 'session-expired';
+  if (code === 'SESSION_REVOKED' || code === 'REFRESH_TOKEN_EXPIRED' || code === 'REFRESH_TOKEN_INVALID' || code === 'REFRESH_TOKEN_REUSED') return 'session-expired';
   if (status === 401) return 'session-expired';
   if (status >= 500 || status === 408 || status === 429) return 'backend-unavailable';
   return 'request-failed';
@@ -174,6 +176,27 @@ export function apiUrl(path: string): string {
 let csrfTokenCache: string | undefined;
 let csrfTokenInvalidated = false;
 let csrfBootstrap: Promise<string | undefined> | null = null;
+let refreshInFlight: Promise<void> | null = null;
+const REFRESH_LOCK_KEY = 'liorandb_auth_refresh_lock';
+let refreshChannel: BroadcastChannel | null = null;
+
+function getRefreshChannel(): BroadcastChannel | null {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
+  if (!refreshChannel) refreshChannel = new BroadcastChannel('liorandb-auth');
+  return refreshChannel;
+}
+
+async function waitForOtherTabRefresh(): Promise<void> {
+  const channel = getRefreshChannel();
+  if (!channel) { await new Promise((resolve) => setTimeout(resolve, 250)); return; }
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => { if (settled) return; settled = true; channel.removeEventListener('message', onMessage); resolve(); };
+    const onMessage = (event: MessageEvent) => { if (event.data?.type === 'auth:refresh:done' || event.data?.type === 'auth:refresh:failed') finish(); };
+    channel.addEventListener('message', onMessage);
+    setTimeout(finish, 5000);
+  });
+}
 let authGeneration = 0;
 const activeRequestControllers = new Set<AbortController>();
 
@@ -333,10 +356,21 @@ export async function apiRequest(path: string, options: ApiFetchOptions = {}): P
 
   if (requestGeneration !== authGeneration) throw new StaleAuthRequestError();
 
-  // Do not replay a mutation automatically. Clear the in-memory token so the
-  // next user-initiated request obtains a fresh token after expiry/rotation.
+  const responseBody = (response.status === 401 || response.status === 403)
+    ? await response.clone().json().catch(() => undefined)
+    : undefined;
+  const code = responseBody && typeof responseBody === 'object' && typeof (responseBody as { code?: unknown }).code === 'string'
+    ? String((responseBody as { code: string }).code).toUpperCase() : '';
+  const refreshable = code === 'ACCESS_TOKEN_EXPIRED';
+  const methodIsReplaySafe = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
+  const excludedAuthPath = /\/api\/auth\/(login|signup|logout|refresh)$/i.test(path);
+  if (refreshable && methodIsReplaySafe && !excludedAuthPath) {
+    await refreshAccessToken(requestGeneration);
+    if (requestGeneration !== authGeneration) throw new StaleAuthRequestError();
+    return apiRequest(path, { ...options, headers });
+  }
+
   if (response.status === 401 || response.status === 403) {
-    const responseBody = await response.clone().json().catch(() => undefined);
     if (isCsrfFailure(responseBody)) {
       csrfTokenCache = undefined;
       csrfTokenInvalidated = true;
@@ -344,6 +378,42 @@ export async function apiRequest(path: string, options: ApiFetchOptions = {}): P
   }
 
   return response;
+}
+
+async function refreshAccessToken(requestGeneration: number): Promise<void> {
+  if (requestGeneration !== authGeneration) throw new StaleAuthRequestError();
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    const owner = typeof window !== 'undefined' && typeof localStorage !== 'undefined' ? `tab-${Math.random().toString(36).slice(2)}` : null;
+    if (owner && typeof localStorage !== 'undefined') {
+      const existing = localStorage.getItem(REFRESH_LOCK_KEY);
+      const existingAt = existing ? Number(existing.split(':')[1]) : 0;
+      if (existing && Number.isFinite(existingAt) && Date.now() - existingAt < 5000) {
+        await waitForOtherTabRefresh();
+        return;
+      }
+      localStorage.setItem(REFRESH_LOCK_KEY, `${owner}:${Date.now()}`);
+    }
+    const channel = getRefreshChannel();
+    channel?.postMessage({ type: 'auth:refresh:start' });
+    const csrf = await ensureCsrfToken();
+    try {
+      const response = await requestWithTimeout(apiUrl('/api/auth/refresh'), {
+        method: 'POST', credentials: 'include', cache: 'no-store',
+        headers: { Accept: 'application/json', 'X-CSRF-Token': csrf },
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new ApiError(response.status, body, response.headers.get('X-Request-Id') || undefined);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('auth:refreshed', { detail: body.user }));
+      channel?.postMessage({ type: 'auth:refresh:done' });
+    } catch (error) {
+      channel?.postMessage({ type: 'auth:refresh:failed' });
+      throw error;
+    } finally {
+      if (owner && typeof localStorage !== 'undefined' && localStorage.getItem(REFRESH_LOCK_KEY)?.startsWith(`${owner}:`)) localStorage.removeItem(REFRESH_LOCK_KEY);
+    }
+  })().finally(() => { refreshInFlight = null; });
+  return refreshInFlight;
 }
 
 async function requestWithTimeout(input: RequestInfo | URL, init: RequestInit): Promise<Response> {

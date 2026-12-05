@@ -1,4 +1,3 @@
-import { cache } from 'react';
 import { apiServerFetch } from './server';
 
 export interface ApiInstance {
@@ -44,22 +43,22 @@ export interface CustomerDashboardSummary {
   recentInstances: ApiInstance[];
 }
 
-export const getCustomerInstances = cache(async () => {
+export const getCustomerInstances = async () => {
   const response = await apiServerFetch<{ instances?: ApiInstance[] }>('/api/instances');
   return response.instances || [];
-});
+};
 
-export const getCustomerInvoices = cache(async () => {
+export const getCustomerInvoices = async () => {
   const response = await apiServerFetch<{ invoices?: Array<{ _id?: string; id?: string; totalPaise?: number; status?: string }> }>('/api/invoices');
   return response.invoices || [];
-});
+};
 
-export const getCustomerEstimate = cache(async () => {
+export const getCustomerEstimate = async () => {
   const response = await apiServerFetch<{ estimate: Record<string, unknown> }>('/api/billing/estimate');
   return response.estimate;
-});
+};
 
-export const getCustomerDashboardSummary = cache(async () => {
+export const getCustomerDashboardSummary = async () => {
   const response = await apiServerFetch<{ success: boolean; summary: CustomerDashboardSummary }>('/api/customer/dashboard/summary');
   return response.summary;
-});
+};

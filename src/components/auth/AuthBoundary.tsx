@@ -41,6 +41,15 @@ export default function AuthBoundary({ children }: { children: React.ReactNode }
   const navigationKey = useRef<string | null>(null);
 
   useEffect(() => {
+    const onRefresh = (event: Event) => {
+      const user = (event as CustomEvent<ApiSessionUser | undefined>).detail;
+      if (user) markAuthenticated(user, auth.generation);
+    };
+    window.addEventListener('auth:refreshed', onRefresh);
+    return () => window.removeEventListener('auth:refreshed', onRefresh);
+  }, [auth.generation]);
+
+  useEffect(() => {
     if (publicPath || auth.status !== 'initializing') return;
     const generation = auth.generation;
     void fetchAuthoritativeSession({ credentials: 'include' })

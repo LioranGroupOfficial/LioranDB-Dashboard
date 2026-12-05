@@ -1,7 +1,9 @@
 # LioranDB Managed Hosting — API Reference Guide
 
 **Base URL:** `https://app.liorandb.com/api`  
-**Authentication:** Session Cookie (`liorandb_session`)
+**Authentication:** Backend-owned HttpOnly cookies (`liorandb_access` and
+`liorandb_refresh`). Access expiry is reported as `ACCESS_TOKEN_EXPIRED` and
+can be renewed with `POST /api/auth/refresh`.
 
 All endpoints accept and return `application/json`.
 
@@ -107,6 +109,11 @@ Completes password reset using single-use 32-byte token.
 ---
 
 ### `POST /api/auth/logout`
+Revokes the current refresh session and clears current and legacy cookie variants.
+
+### `POST /api/auth/refresh`
+Rotates the backend-owned refresh cookie atomically and returns the authoritative
+authenticated user. Refresh tokens are never returned in JSON.
 Destroys active session cookie.
 
 ---
