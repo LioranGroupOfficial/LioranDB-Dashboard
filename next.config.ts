@@ -15,6 +15,7 @@ const configuredApiOrigin = (() => {
 })();
 
 const nextConfig: NextConfig = {
+  output: 'standalone',
   serverExternalPackages: ['@liorandb/driver'],
   experimental: {},
   async headers() {
