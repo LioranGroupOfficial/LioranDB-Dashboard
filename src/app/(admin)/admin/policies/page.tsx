@@ -1,11 +1,11 @@
-import { requireRole } from '@/lib/auth/guards';
+import { requireApiSession } from '@/lib/api/session';
 import { connectToDatabase, PolicyDocument, PolicyAcceptance } from '@/lib/db';
 import { ensureDefaultPolicies } from '@/lib/policies';
 
 export const metadata = { title: 'Policy Documents — Admin' };
 
 export default async function AdminPoliciesPage() {
-  await requireRole('admin');
+  await requireApiSession(['admin']);
   await connectToDatabase();
   await ensureDefaultPolicies();
 

@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import CustomerSidebar from '@/components/layout/CustomerSidebar';
 import CustomerHeader from '@/components/layout/CustomerHeader';
-import AuthLifecycleHydrator from '@/components/auth/AuthLifecycleHydrator';
 import type { ApiSessionUser } from '@/lib/api/types';
 import { useAuthLifecycle } from '@/lib/auth/lifecycle';
 
@@ -18,7 +17,6 @@ export default function CustomerShell({ children }: Props) {
 
   return (
     <div data-customer-shell="" className="fixed inset-0 flex h-dvh min-h-0 w-full min-w-0 overflow-hidden bg-[var(--background)]">
-      <AuthLifecycleHydrator user={user} />
       <CustomerSidebar
         stage={user.onboardingStage || 'ACTIVE'}
         role={user.role}

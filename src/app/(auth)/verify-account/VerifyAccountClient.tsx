@@ -1,6 +1,7 @@
 'use client';
 
 import { apiFetch, apiErrorMessage, apiErrorReference } from '@/lib/api/client';
+import { logoutAndNavigate } from '@/lib/auth/lifecycle';
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -156,8 +157,7 @@ export default function VerifyAccountClient({ userEmail, isEmailVerified }: Prop
 
   async function handleSignOut() {
     try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
-      window.location.replace('/login');
+      await logoutAndNavigate();
     } catch (error) {
       setError(`${apiErrorMessage(error, 'Sign out failed. Please try again.')}${apiErrorReference(error)}`);
     }

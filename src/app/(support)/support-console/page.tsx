@@ -1,5 +1,5 @@
 import React from 'react';
-import { requireAnyRole } from '@/lib/auth/guards';
+import { requireApiSession } from '@/lib/api/session';
 import { connectToDatabase, SupportTicket } from '@/lib/db';
 import Link from 'next/link';
 import { LifeBuoy, MessageSquare, ArrowRight } from 'lucide-react';
@@ -17,7 +17,7 @@ interface SupportTicketDoc {
 }
 
 export default async function SupportConsolePage() {
-  await requireAnyRole(['admin', 'support']);
+  await requireApiSession(['admin', 'support']);
   await connectToDatabase();
 
   const rawTickets = await SupportTicket.find()

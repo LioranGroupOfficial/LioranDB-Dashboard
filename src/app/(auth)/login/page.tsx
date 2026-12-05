@@ -40,7 +40,10 @@ export default function LoginPage() {
     const submittedPassword = password;
 
     try {
-      await apiFetch('/api/auth/login', {
+      const loginResponse = await apiFetch<{
+        userId?: string;
+        user?: { userId?: string; id?: string };
+      }>('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: submittedEmail, password: submittedPassword }),
@@ -54,7 +57,11 @@ export default function LoginPage() {
       if (!session.authenticated || !session.user) {
         throw new Error('The backend did not return an authenticated session.');
       }
-      markAuthenticated(session.user);
+      const loginUserId = loginResponse.userId || loginResponse.user?.userId || loginResponse.user?.id;
+      if (loginUserId && loginUserId !== session.user.userId) {
+        throw new Error('The login response identity did not match the authenticated session.');
+      }
+      markAuthenticated(session.user, generation);
 
       // Navigate directly from the verified Nest identity. This avoids a
       // second server-side auth lookup at `/` before the protected route is

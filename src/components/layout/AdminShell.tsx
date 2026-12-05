@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import AdminSidebar from '@/components/layout/AdminSidebar';
 import AdminHeader from '@/components/layout/AdminHeader';
-import AuthLifecycleHydrator from '@/components/auth/AuthLifecycleHydrator';
 import type { ApiSessionUser } from '@/lib/api/types';
 import { useAuthLifecycle } from '@/lib/auth/lifecycle';
 
@@ -18,7 +17,6 @@ export default function AdminShell({ children }: Props) {
 
   return (
     <div className="h-screen h-[100dvh] w-screen overflow-hidden flex flex-row bg-[var(--background)]">
-      <AuthLifecycleHydrator user={user} />
       <AdminSidebar
         email={user.email}
         mobileOpen={mobileOpen}

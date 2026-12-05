@@ -1,4 +1,4 @@
-import { requireAnyRole } from '@/lib/auth/guards';
+import { requireApiSession } from '@/lib/api/session';
 import { connectToDatabase, SupportTicket, TicketMessage } from '@/lib/db';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
@@ -11,7 +11,7 @@ export default async function SupportConsoleTicketPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAnyRole(['admin', 'support']);
+  await requireApiSession(['admin', 'support']);
   const { id } = await params;
 
   await connectToDatabase();

@@ -6,6 +6,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Trash2, AlertTriangle, ShieldAlert, CheckCircle2, Loader2, Database, Receipt, DollarSign, Clock } from 'lucide-react';
 import { formatPaiseToRupees } from '@/lib/plans';
+import { beginLogout, markUnauthenticated } from '@/lib/auth/lifecycle';
 
 interface Props {
   unpaidInvoicesCount: number;
@@ -58,7 +59,9 @@ export default function DeleteAccountSection({
         return;
       }
 
-      window.location.href = '/login';
+      const generation = beginLogout();
+      markUnauthenticated(generation);
+      window.location.replace('/login');
     } catch {
       setError('An unexpected error occurred. Please try again.');
     } finally {

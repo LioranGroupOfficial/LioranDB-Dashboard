@@ -185,9 +185,14 @@ export function cancelAuthenticatedRequests(): number {
 /** Clear only in-memory request/auth-generation state. The CSRF token is
  * deliberately retained across login/logout transitions because it is not an
  * authenticated identity and rotating it here creates a bootstrap race. */
-export function clearAuthClientState(): number {
-  const generation = cancelAuthenticatedRequests();
-  return generation;
+export function clearAuthClientState(options: { advanceGeneration?: boolean } = {}): number {
+  if (options.advanceGeneration === false) {
+    csrfBootstrap = null;
+    csrfTokenCache = undefined;
+    csrfTokenInvalidated = false;
+    return authGeneration;
+  }
+  return cancelAuthenticatedRequests();
 }
 
 export function getAuthGeneration(): number {
@@ -215,7 +220,8 @@ async function ensureCsrfToken(): Promise<string> {
 
   if (!csrfBootstrap) {
     const bootstrapGeneration = authGeneration;
-    csrfBootstrap = (async () => {
+    let bootstrapPromise: Promise<string | undefined>;
+    bootstrapPromise = (async () => {
       const response = await requestWithTimeout(apiUrl('/api/auth/me'), {
         method: 'GET',
         credentials: 'include',
@@ -250,8 +256,9 @@ async function ensureCsrfToken(): Promise<string> {
         throw new ApiConfigurationError();
       })
       .finally(() => {
-        csrfBootstrap = null;
+        if (csrfBootstrap === bootstrapPromise) csrfBootstrap = null;
       });
+    csrfBootstrap = bootstrapPromise;
   }
 
   const token = await csrfBootstrap;

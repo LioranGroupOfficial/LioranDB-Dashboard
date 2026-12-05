@@ -44,8 +44,8 @@ export default function AuthBoundary({ children }: { children: React.ReactNode }
     const generation = auth.generation;
     void fetchAuthoritativeSession({ credentials: 'include' })
       .then((session) => {
-        if (!session.authenticated || !session.user) markUnauthenticated();
-        else markAuthenticated(session.user);
+        if (!session.authenticated || !session.user) markUnauthenticated(generation);
+        else markAuthenticated(session.user, generation);
       })
       .catch((error) => markAuthenticationFailure(generation, error));
   }, [auth.generation, auth.status, publicPath]);
@@ -62,7 +62,7 @@ export default function AuthBoundary({ children }: { children: React.ReactNode }
 
   if (publicPath) return <>{children}</>;
   if (auth.status === 'initializing' || auth.status === 'authenticating' || auth.status === 'logging-out') return <LoadingShell />;
-  if (auth.status === 'backend-unavailable' || auth.status === 'request-failed') {
+  if (auth.status === 'unavailable') {
     return <main className="flex min-h-screen items-center justify-center bg-[var(--background)] px-6"><section className="w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface-card)] p-6 text-center"><h1 className="text-lg font-semibold">Authentication service unavailable</h1><p className="mt-2 text-sm text-[var(--text-secondary)]">We could not verify your session. Your account has not been signed out.</p><button className="btn-primary mt-4 px-4 py-2" onClick={() => window.location.reload()}>Try again</button></section></main>;
   }
   if (auth.status === 'unauthenticated' || !auth.user || !isAllowedPath(pathname, auth.user)) return <LoadingShell />;

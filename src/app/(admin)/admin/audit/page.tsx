@@ -1,4 +1,4 @@
-import { requireRole } from '@/lib/auth/guards';
+import { requireApiSession } from '@/lib/api/session';
 import { connectToDatabase, AuditLog, ObjectId } from '@/lib/db';
 import Link from 'next/link';
 
@@ -26,7 +26,7 @@ function encodeCursor(cursor: AuditCursor): string {
 }
 
 export default async function AdminAuditPage({ searchParams }: { searchParams: Promise<{ cursor?: string }> }) {
-  await requireRole('admin');
+  await requireApiSession(['admin']);
   await connectToDatabase();
 
   const cursor = decodeCursor((await searchParams).cursor);

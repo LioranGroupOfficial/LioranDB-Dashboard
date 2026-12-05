@@ -69,7 +69,7 @@ describe('authentication account isolation state machine', () => {
 
   it('does not turn a backend outage into an unauthenticated identity', () => {
     const unavailable = failAuthentication(6, 'backend-unavailable');
-    expect(unavailable.status).toBe('backend-unavailable');
+    expect(unavailable.status).toBe('unavailable');
     expect(unavailable.user).toBeNull();
     expect(canCommitAuthResponse(unavailable, 6)).toBe(false);
   });

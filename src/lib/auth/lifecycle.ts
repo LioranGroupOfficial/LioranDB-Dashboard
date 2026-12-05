@@ -50,13 +50,14 @@ export function beginAuthentication(): number {
   return generation;
 }
 
-export function markUnauthenticated(): void {
+export function markUnauthenticated(generation = state.generation): void {
+  if (!isCurrentAuthGeneration(generation)) return;
   publish(completeLogout(state.generation));
 }
 
-export function markAuthenticated(user: ApiSessionUser): void {
-  if (state.status === 'logging-out') return;
-  publish(acceptAuthenticatedSession(state.generation, user));
+export function markAuthenticated(user: ApiSessionUser, generation = state.generation): void {
+  if (!isCurrentAuthGeneration(generation) || state.status === 'logging-out') return;
+  publish(acceptAuthenticatedSession(generation, user));
 }
 
 export function markAuthenticationFailure(generation: number, error: unknown): void {
@@ -101,6 +102,10 @@ export async function logoutCurrentSession(): Promise<void> {
       method: 'POST',
       cache: 'no-store',
     });
+    const session = await fetchAuthoritativeSession({ credentials: 'include' });
+    if (session.authenticated || session.user) {
+      throw new Error('The backend did not confirm that the session was logged out.');
+    }
   } catch (error) {
     // A failed logout must not be presented as a successful account switch.
     if (isCurrentAuthGeneration(generation)) {
@@ -110,8 +115,8 @@ export async function logoutCurrentSession(): Promise<void> {
   }
 
   if (!isCurrentAuthGeneration(generation)) return;
-  clearAuthClientState();
-  markUnauthenticated();
+  clearAuthClientState({ advanceGeneration: false });
+  markUnauthenticated(generation);
 }
 
 export async function logoutAndNavigate(): Promise<void> {

@@ -1,6 +1,7 @@
 'use client';
 
 import { apiFetch, apiErrorMessage, apiErrorReference, isApiError } from '@/lib/api/client';
+import { logoutAndNavigate } from '@/lib/auth/lifecycle';
 
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -14,6 +15,7 @@ export default function VerifyEmailPage() {
   const [loading, setLoading] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [logoutLoading, setLogoutLoading] = useState(false);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
@@ -97,6 +99,17 @@ export default function VerifyEmailPage() {
       setError(`${apiErrorMessage(error, 'Failed to resend code. Please try again.')}${apiErrorReference(error)}`);
     } finally {
       setResendLoading(false);
+    }
+  }
+
+  async function handleSignOut() {
+    setLogoutLoading(true);
+    setError('');
+    try {
+      await logoutAndNavigate();
+    } catch (error) {
+      setError(`${apiErrorMessage(error, 'Sign out failed. Please try again.')}${apiErrorReference(error)}`);
+      setLogoutLoading(false);
     }
   }
 
@@ -187,6 +200,14 @@ export default function VerifyEmailPage() {
         <p className="mt-2 text-[11px] text-[var(--text-muted)]">
           Code expires in 10 minutes.
         </p>
+        <button
+          type="button"
+          onClick={handleSignOut}
+          disabled={logoutLoading}
+          className="mt-4 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
+        >
+          {logoutLoading ? 'Signing out…' : 'Sign out'}
+        </button>
       </div>
     </div>
   );

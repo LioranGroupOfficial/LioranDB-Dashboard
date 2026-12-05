@@ -6,8 +6,7 @@ export type AuthLifecycleStatus =
   | 'authenticating'
   | 'authenticated'
   | 'logging-out'
-  | 'backend-unavailable'
-  | 'request-failed';
+  | 'unavailable';
 
 export interface AuthLifecycleState {
   status: AuthLifecycleStatus;
@@ -42,13 +41,12 @@ export function completeLogout(generation: number): AuthLifecycleState {
 export function canCommitAuthResponse(state: AuthLifecycleState, generation: number): boolean {
   return state.generation === generation
     && state.status !== 'logging-out'
-    && state.status !== 'backend-unavailable'
-    && state.status !== 'request-failed';
+    && state.status !== 'unavailable';
 }
 
 export function failAuthentication(
   generation: number,
-  status: Extract<AuthLifecycleStatus, 'backend-unavailable' | 'request-failed'>,
+  _reason: 'backend-unavailable' | 'request-failed',
 ): AuthLifecycleState {
-  return { status, user: null, generation };
+  return { status: 'unavailable', user: null, generation };
 }

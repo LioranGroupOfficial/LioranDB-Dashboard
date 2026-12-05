@@ -1,11 +1,11 @@
-import { requireAnyRole } from '@/lib/auth/guards';
+import { requireApiSession } from '@/lib/api/session';
 import { connectToDatabase, SupportTicket } from '@/lib/db';
 import Link from 'next/link';
 
 export const metadata = { title: 'Support Management — Staff' };
 
 export default async function AdminSupportPage() {
-  await requireAnyRole(['admin', 'support']);
+  await requireApiSession(['admin', 'support']);
   await connectToDatabase();
 
   const tickets = await SupportTicket.find()

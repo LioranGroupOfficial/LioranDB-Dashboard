@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Activity, HardDrive, User } from 'lucide-react';
-import { requireRole } from '@/lib/auth/guards';
+import { requireApiSession } from '@/lib/api/session';
 import { getSharedHostingContext } from '@/lib/services/shared-hosting.service';
 import { formatBytes, tenantStatusLabel } from '@/lib/liorandb-admin/shared-hosting';
 import SharedTenantActions from '@/components/admin/shared-hosting/SharedTenantActions';
@@ -17,7 +17,7 @@ async function TenantDetails({ tenantId }: { tenantId: string }) {
 }
 
 export default async function SharedTenantDetailPage({ params }: { params: Promise<{ tenantId: string }> }) {
-  await requireRole('admin');
+  await requireApiSession(['admin']);
   const { tenantId } = await params;
   return <div className="mx-auto max-w-5xl space-y-5 pb-16"><Link href="/admin/shared-hosting" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-strong)]"><ArrowLeft className="h-3.5 w-3.5" />Back to Shared Hosting</Link><Suspense fallback={<DetailSkeleton />}><TenantDetails tenantId={tenantId} /></Suspense></div>;
 }
