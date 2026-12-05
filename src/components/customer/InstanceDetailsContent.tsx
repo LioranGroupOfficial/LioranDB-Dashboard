@@ -1,8 +1,9 @@
+'use client';
+
 import Link from 'next/link';
 import { Activity, ArrowLeft, BookOpen, Clock, CreditCard, ShieldCheck, Tag } from 'lucide-react';
-import { notFound } from 'next/navigation';
-import { apiServerFetch } from '@/lib/api/server';
-import type { ApiSessionUser } from '@/lib/api/types';
+import { useEffect, useState } from 'react';
+import { apiFetch } from '@/lib/api/client';
 import type { ApiInstance } from '@/lib/api/data';
 import { getPlan, formatPaiseToRupees } from '@/lib/plans';
 import DatabaseCredentials from '@/components/database/DatabaseCredentials';
@@ -15,15 +16,27 @@ import SharedCredentialRotationButton from '@/components/customer/SharedCredenti
 
 type DetailInstance = ApiInstance & { usage?: { billableHours?: number; totalPaise?: number } };
 
-export default async function InstanceDetailsContent({ id, sessionUser: _sessionUser }: { id: string; sessionUser: ApiSessionUser }) {
-  let instance: DetailInstance;
-  try {
-    const response = await apiServerFetch<{ instance: DetailInstance }>(`/api/instances/${encodeURIComponent(id)}`);
-    instance = response.instance;
-  } catch {
-    notFound();
-  }
-  if (!instance) notFound();
+export default function InstanceDetailsContent({ id }: { id: string }) {
+  const [instance, setInstance] = useState<DetailInstance | null>(null);
+  const [users, setUsers] = useState<Array<{ username: string; role?: string; status?: string; createdAt: string }>>([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void apiFetch<{ instance: DetailInstance }>(`/api/instances/${encodeURIComponent(id)}`, { cache: 'no-store' })
+      .then(async (response) => {
+        if (!active) return;
+        setInstance(response.instance);
+        const instanceId = String(response.instance?._id || response.instance?.id || id);
+        const userResponse = await apiFetch<{ users?: Array<{ username: string; role?: string; status?: string; createdAt?: string }> }>(`/api/instances/${encodeURIComponent(instanceId)}/users`, { cache: 'no-store' }).catch(() => ({ users: [] }));
+        if (active) setUsers((userResponse.users || []).map((user) => ({ ...user, createdAt: user.createdAt || new Date().toISOString() })));
+      })
+      .catch(() => { if (active) setError('This database could not be loaded.'); });
+    return () => { active = false; };
+  }, [id]);
+
+  if (error) return <div className="card p-6 text-sm" role="alert">{error}</div>;
+  if (!instance) return <div className="card min-h-48 animate-pulse" aria-label="Loading database" />;
 
   const instanceId = String(instance._id || instance.id || id);
   const plan = getPlan(instance.planId);
@@ -31,8 +44,6 @@ export default async function InstanceDetailsContent({ id, sessionUser: _session
   const discount = instance.couponDiscountPercentage || 0;
   const usage = instance.usage || { billableHours: 0, totalPaise: 0 };
   const shared = instance.type === 'shared' || instance.planId === 'free';
-  const usersResponse = await apiServerFetch<{ users?: Array<{ username: string; role?: string; status?: string; createdAt?: string }> }>(`/api/instances/${encodeURIComponent(instanceId)}/users`).catch(() => ({ users: [] }));
-  const users = (usersResponse.users || []).map((user) => ({ ...user, createdAt: user.createdAt || new Date().toISOString() }));
   const sharedTenantId = instance.sharedTenantId || instance.providerDeploymentId;
   const sharedMappingComplete = !shared || Boolean(sharedTenantId && instance.hostingNodeId);
   const dbData = {

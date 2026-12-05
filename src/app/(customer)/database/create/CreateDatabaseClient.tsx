@@ -26,6 +26,7 @@ interface Props {
 
 export default function CreateDatabaseClient({ activeDatabasesCount, maxLimit }: Props) {
   const router = useRouter();
+  const [databaseCount, setDatabaseCount] = useState(activeDatabasesCount);
 
   // Form states
   const [instanceName, setInstanceName] = useState('');
@@ -54,6 +55,21 @@ export default function CreateDatabaseClient({ activeDatabasesCount, maxLimit }:
         setFreeTier({ loading: false, enabled: Boolean(data.enabled), availableSlots: typeof data.availableSlots === 'number' ? data.availableSlots : null, hasAllocation: Boolean(data.hasAllocation) });
       })
       .catch(() => active && setFreeTier((current) => ({ ...current, loading: false })));
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/instances', { cache: 'no-store' })
+      .then((response) => response.json())
+      .then((data) => {
+        if (!active) return;
+        const count = Array.isArray(data.instances)
+          ? data.instances.filter((instance: { status?: string }) => instance.status !== 'TERMINATED' && instance.status !== 'DELETED').length
+          : 0;
+        setDatabaseCount(count);
+      })
+      .catch(() => undefined);
     return () => { active = false; };
   }, []);
 
@@ -127,11 +143,9 @@ export default function CreateDatabaseClient({ activeDatabasesCount, maxLimit }:
       // Directly redirect user to the created database details page
       const targetId = data.instance?.id || data.instance?._id;
       if (targetId) {
-        router.push(`/database/${targetId}`);
-        router.refresh();
+        router.replace(`/database/${targetId}`);
       } else {
-        router.push('/database');
-        router.refresh();
+        router.replace('/database');
       }
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Creation failed');
@@ -145,7 +159,7 @@ export default function CreateDatabaseClient({ activeDatabasesCount, maxLimit }:
         <div>
           <h1 className="text-2xl font-bold text-[var(--text-strong)] tracking-tight">Create Database Instance</h1>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Self-service postpaid deployment billed hourly (Limit: {activeDatabasesCount}/{maxLimit} databases used)
+            Self-service postpaid deployment billed hourly (Limit: {databaseCount}/{maxLimit} databases used)
           </p>
         </div>
 
@@ -414,7 +428,7 @@ export default function CreateDatabaseClient({ activeDatabasesCount, maxLimit }:
             <div className="flex justify-between py-1 border-b border-[var(--border)]">
               <span className="text-[var(--text-muted)]">Plan</span>
               <span className="font-medium text-[var(--text-strong)]">
-                {selectedPlan.name}
+            {selectedPlan.name}
               </span>
             </div>
             <div className="flex justify-between py-1 border-b border-[var(--border)]">
@@ -441,7 +455,7 @@ export default function CreateDatabaseClient({ activeDatabasesCount, maxLimit }:
 
           <button
             type="submit"
-            disabled={loading || (selectedPlanId !== 'free' && !instanceName.trim())}
+            disabled={loading || databaseCount >= maxLimit || (selectedPlanId !== 'free' && !instanceName.trim())}
             className="btn-primary w-full py-2.5 text-xs inline-flex items-center justify-center gap-2"
           >
             {loading ? (

@@ -40,8 +40,7 @@ export default function CancelInstanceModal({ instanceId, instanceName }: Props)
       }
 
       setOpen(false);
-      router.push('/database');
-      router.refresh();
+      router.replace('/database');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Cancellation failed');
     } finally {

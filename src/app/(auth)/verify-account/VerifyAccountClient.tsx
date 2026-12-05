@@ -73,8 +73,7 @@ export default function VerifyAccountClient({ userEmail, isEmailVerified }: Prop
       });
 
       if (data.verified) {
-        router.push('/dashboard');
-        router.refresh();
+        router.replace('/dashboard');
         return;
       }
 
@@ -116,8 +115,7 @@ export default function VerifyAccountClient({ userEmail, isEmailVerified }: Prop
             });
 
             // Redirect to dashboard on success
-            router.push('/dashboard');
-            router.refresh();
+            router.replace('/dashboard');
           } catch (confirmErr: unknown) {
             setError(`${apiErrorMessage(confirmErr, 'Payment verification failed.')}${apiErrorReference(confirmErr)}`);
             setLoading(false);
@@ -142,8 +140,7 @@ export default function VerifyAccountClient({ userEmail, isEmailVerified }: Prop
       const data = await apiFetch<{ verified?: boolean }>('/api/account-verification/status');
 
       if (data.verified) {
-        router.push('/dashboard');
-        router.refresh();
+        router.replace('/dashboard');
         return;
       }
 

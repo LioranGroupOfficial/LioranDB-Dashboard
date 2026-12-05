@@ -71,8 +71,7 @@ export default function VerifyEmailPage() {
         body: JSON.stringify({ otp: code }),
       });
 
-      router.push('/verify-account');
-      router.refresh();
+      router.replace('/verify-account');
     } catch (error) {
       setError(`${apiErrorMessage(error, 'Verification failed. Please try again.')}${apiErrorReference(error)}`);
     } finally {
