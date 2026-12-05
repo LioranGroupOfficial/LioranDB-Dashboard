@@ -2,9 +2,16 @@ import { headers } from 'next/headers';
 import { apiFetch, type ApiFetchOptions } from './client';
 
 /**
- * Server Components use the same backend contract as the browser, but must
- * explicitly forward the incoming session cookie. User-specific responses are
- * never cached in Next's data cache.
+ * Server Components use the same backend contract as the browser when the
+ * request contains a cookie that is valid for the app origin. User-specific
+ * responses are never cached in Next's data cache.
+ *
+ * A host-only cookie issued by api.liorandb.com is intentionally not visible
+ * to app.liorandb.com, so this helper cannot authenticate an app-origin
+ * Server Component in that deployment. Do not replace this with a local
+ * session or a cookie-domain widening in frontend code; either render that
+ * data client-side or configure the backend/deployment for a reviewed shared
+ * cookie boundary.
  */
 export async function apiServerFetch<T = unknown>(path: string, options: ApiFetchOptions = {}): Promise<T> {
   const incoming = await headers();

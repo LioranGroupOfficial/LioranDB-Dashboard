@@ -56,10 +56,19 @@ export default function LoginPage() {
       }
       markAuthenticated(session.user);
 
-      // A full navigation discards the previous App Router tree and its
-      // router cache. The dashboard then hydrates from the authoritative
-      // backend session, rather than from account A's client tree.
-      if (typeof window !== 'undefined') window.location.replace('/');
+      // Navigate directly from the verified Nest identity. This avoids a
+      // second server-side auth lookup at `/` before the protected route is
+      // loaded, which is important when the API cookie is host-only.
+      const destination = !session.user.emailVerified
+        ? '/verify-email'
+        : session.user.role === 'admin'
+        ? '/admin'
+        : session.user.role === 'support'
+        ? '/support-console'
+        : session.user.accountVerified
+        ? '/dashboard'
+        : '/verify-account';
+      if (typeof window !== 'undefined') window.location.replace(destination);
     } catch (error) {
       // A response from a superseded attempt must not overwrite the current
       // attempt's state or error message.
