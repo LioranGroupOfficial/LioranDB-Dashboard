@@ -1,572 +1,152 @@
 'use client';
 
-import { apiFetch, apiRequest as fetch } from '@/lib/api/client';
-
-import React, { useEffect, useState } from 'react';
+import { apiFetch, apiRequest as fetch, apiErrorMessage } from '@/lib/api/client';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  Users,
-  Plus,
-  KeyRound,
-  Trash2,
-  Copy,
-  Check,
-  AlertTriangle,
-  Loader2,
-  X,
-  ShieldAlert,
-  Eye,
-  EyeOff,
-} from 'lucide-react';
+import { Users, Plus, KeyRound, Trash2, Copy, Check, AlertTriangle, Loader2, X, ShieldAlert } from 'lucide-react';
+
+const MAX_USERS = 5;
+const PLATFORM_ROLES = new Set(['admin', 'super_admin', 'superadmin', 'platform_admin', 'platformadmin', 'owner']);
 
 export interface DatabaseUser {
   userId?: string;
   username: string;
   role?: string;
+  roles?: string[];
   status?: string;
-  password?: string;
   createdAt: string | Date;
 }
 
-interface Props {
-  instanceId: string;
-  initialUsers: DatabaseUser[];
-  instanceStatus: string;
-  isFreeShared?: boolean;
+interface UserCapabilities {
+  canCreate?: boolean;
+  canDelete?: boolean;
+  canRotatePassword?: boolean;
+  canAssignRoles?: boolean;
+  allowedRoles?: string[];
+  maxUsers?: number;
 }
 
-export default function DatabaseUsersManager({
-  instanceId,
-  initialUsers,
-  instanceStatus,
-  isFreeShared = false,
-}: Props) {
+interface Props { instanceId: string; initialUsers: DatabaseUser[]; instanceStatus: string; isFreeShared?: boolean }
+type UserListResponse = { users: Array<Record<string, unknown>>; capabilities?: UserCapabilities };
+
+function normalizeRole(role: unknown): string {
+  const value = String(role || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (value === 'admin' || value === 'db_admin' || value === 'dbadmin' || value === 'databaseadmin' || value === 'database_admin') return 'database_admin';
+  if (value === 'read' || value === 'readonly' || value === 'read_only') return 'read_only';
+  if (value === 'readwrite' || value === 'read_write' || value === 'rw') return 'read_write';
+  if (value === 'write' || value === 'writeonly' || value === 'write_only') return 'write_only';
+  return value;
+}
+
+function isPlatformRole(role: string): boolean { return PLATFORM_ROLES.has(role.toLowerCase().replace(/[\s-]+/g, '_')); }
+
+function mapUser(raw: Record<string, unknown>): DatabaseUser {
+  if (typeof raw.username !== 'string' || !raw.username.trim()) throw new Error('The API returned an invalid database user.');
+  const rawRoles = Array.isArray(raw.roles) ? raw.roles : raw.role ? [raw.role] : [];
+  const roles = rawRoles.map(normalizeRole).filter((role) => role && !isPlatformRole(role));
+  const role = normalizeRole(raw.role || roles[0] || 'database_admin');
+  return {
+    userId: typeof raw.userId === 'string' ? raw.userId : typeof raw.user_id === 'string' ? raw.user_id : typeof raw.id === 'string' ? raw.id : undefined,
+    username: raw.username,
+    role: isPlatformRole(role) ? 'database_admin' : role,
+    roles: roles.length ? roles : [isPlatformRole(role) ? 'database_admin' : role],
+    status: typeof raw.status === 'string' ? raw.status : raw.enabled === false || raw.is_active === false ? 'DISABLED' : 'ACTIVE',
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : typeof raw.created_at === 'string' ? raw.created_at : '',
+  };
+}
+
+function normalizeCapabilities(value: unknown): UserCapabilities | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const actions = raw.actions && typeof raw.actions === 'object' ? raw.actions as Record<string, unknown> : raw;
+  const roles = raw.allowedRoles || raw.allowed_roles || raw.availableRoles || raw.available_roles;
+  return {
+    canCreate: typeof actions.canCreate === 'boolean' ? actions.canCreate : typeof actions.create === 'boolean' ? actions.create : typeof actions.create_user === 'boolean' ? actions.create_user : undefined,
+    canDelete: typeof actions.canDelete === 'boolean' ? actions.canDelete : typeof actions.delete === 'boolean' ? actions.delete : typeof actions.delete_user === 'boolean' ? actions.delete_user : undefined,
+    canRotatePassword: typeof actions.canRotatePassword === 'boolean' ? actions.canRotatePassword : typeof actions.rotatePassword === 'boolean' ? actions.rotatePassword : typeof actions.rotate_password === 'boolean' ? actions.rotate_password : undefined,
+    canAssignRoles: typeof actions.canAssignRoles === 'boolean' ? actions.canAssignRoles : typeof actions.assignRoles === 'boolean' ? actions.assignRoles : typeof actions.assign_roles === 'boolean' ? actions.assign_roles : undefined,
+    allowedRoles: Array.isArray(roles) ? roles.filter((role): role is string => typeof role === 'string') : undefined,
+    maxUsers: typeof raw.maxUsers === 'number' ? raw.maxUsers : typeof raw.max_users === 'number' ? raw.max_users : undefined,
+  };
+}
+
+function parseListResponse(response: unknown): UserListResponse {
+  if (!response || typeof response !== 'object' || !Array.isArray((response as { users?: unknown }).users)) throw new Error('The database user service returned an invalid user list.');
+  const value = response as { users: unknown[]; capabilities?: UserCapabilities };
+  return { users: value.users.filter((user): user is Record<string, unknown> => Boolean(user && typeof user === 'object')), capabilities: normalizeCapabilities(value.capabilities) };
+}
+
+export default function DatabaseUsersManager({ instanceId, initialUsers, instanceStatus, isFreeShared = false }: Props) {
   const router = useRouter();
-  const [users, setUsers] = useState<DatabaseUser[]>([]);
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [newUsername, setNewUsername] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [users, setUsers] = useState<DatabaseUser[]>(initialUsers.map((user) => mapUser(user as unknown as Record<string, unknown>)));
+  const [capabilities, setCapabilities] = useState<UserCapabilities>({});
+  const [loading, setLoading] = useState(false); const [loadingUsers, setLoadingUsers] = useState(true);
+  const [showCreateModal, setShowCreateModal] = useState(false); const [newUsername, setNewUsername] = useState(''); const [newRole, setNewRole] = useState('read_write');
+  const [actionError, setActionError] = useState<string | null>(null); const [userToDelete, setUserToDelete] = useState<string | null>(null);
+  const [oneTimeSecret, setOneTimeSecret] = useState<{ username: string; password: string; title: string } | null>(null); const [copied, setCopied] = useState(false);
 
-  // Password visibility map for user rows
-  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
-  const [copiedUser, setCopiedUser] = useState<string | null>(null);
-
-  // One-time password display modal
-  const [oneTimeSecret, setOneTimeSecret] = useState<{
-    username: string;
-    password: string;
-    title: string;
-  } | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  // User deletion state
-  const [userToDelete, setUserToDelete] = useState<string | null>(null);
-  const [deletingUser, setDeletingUser] = useState(false);
-
-  const [actionError, setActionError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setUsers(initialUsers);
-  }, [initialUsers]);
-
-  const refreshUsers = async () => {
-    const response = await apiFetch<{
-      users?: Array<{
-        userId?: string;
-        username: string;
-        role?: string;
-        status?: string;
-        password?: string;
-        createdAt?: string;
-      }>;
-    }>(`/api/instances/${encodeURIComponent(instanceId)}/users`, { cache: 'no-store' });
-
-    setUsers((response.users || []).map((user) => ({
-      ...user,
-      createdAt: user.createdAt || '',
-    })));
-  };
-
-  const togglePasswordVisibility = (username: string) => {
-    setVisiblePasswords((prev) => ({
-      ...prev,
-      [username]: !prev[username],
-    }));
-  };
-
-  const handleCopyUserPassword = async (username: string, pwd?: string) => {
-    if (!pwd) return;
-    try {
-      await navigator.clipboard.writeText(pwd);
-      setCopiedUser(username);
-      setTimeout(() => setCopiedUser(null), 2000);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleCopySecret = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isFreeShared) {
-      setError('Free Shared databases use one database user. Change its password instead.');
-      return;
-    }
-    const username = newUsername.trim();
-    if (!username) return;
-
-    if (users.length >= 5) {
-      setError('Maximum limit of 5 users per database reached.');
-      return;
-    }
-
-    setLoading(true);
-    setError('');
-    setActionError(null);
-
-    try {
-      const res = await fetch(`/api/instances/${instanceId}/users`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to create database user');
-      }
-
-      setShowCreateModal(false);
-      setNewUsername('');
-      const actualUsername = typeof data.username === 'string' ? data.username : username;
-
-      // Display password modal
-      if (typeof data.generatedPassword === 'string' && data.generatedPassword) {
-        setOneTimeSecret({
-          username: actualUsername,
-          password: data.generatedPassword,
-          title: 'New Database User Created',
-        });
-      }
-      await refreshUsers();
-      router.refresh();
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Creation failed';
-      setError(message);
-      setActionError(message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResetPassword = async (username: string) => {
-    if (!confirm(`Are you sure you want to generate a new password for database user "${username}"?`)) {
-      return;
-    }
-
-    setLoading(true);
-    setActionError(null);
-
-    try {
-      const res = await fetch(`/api/instances/${instanceId}/users/${encodeURIComponent(username)}`, {
-        method: 'POST',
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to reset password');
-      }
-
-      if (typeof data.generatedPassword === 'string' && data.generatedPassword) {
-        setOneTimeSecret({
-          username,
-          password: data.generatedPassword,
-          title: 'Database User Password Reset',
-        });
-      }
-      await refreshUsers();
-      router.refresh();
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Password reset failed. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDeleteUser = async () => {
-    if (!userToDelete) return;
-    if (isFreeShared) {
-      setActionError('The user on a Free Shared database cannot be deleted.');
-      setUserToDelete(null);
-      return;
-    }
-
-    setDeletingUser(true);
-    setActionError(null);
-
-    try {
-      const res = await fetch(`/api/instances/${instanceId}/users/${encodeURIComponent(userToDelete)}`, {
-        method: 'DELETE',
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to delete user');
-      }
-
-      await refreshUsers();
-      setUserToDelete(null);
-      router.refresh();
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Deletion failed. Please try again.');
-    } finally {
-      setDeletingUser(false);
-    }
-  };
-
+  const allowedRoles = useMemo(() => {
+    const roles = (capabilities.allowedRoles || ['read_write', 'read_only', 'write_only', 'database_admin']).map(normalizeRole).filter((role) => role && !isPlatformRole(role));
+    return Array.from(new Set(roles));
+  }, [capabilities.allowedRoles]);
+  const maxUsers = Math.min(MAX_USERS, Math.max(1, capabilities.maxUsers || MAX_USERS));
   const isActive = instanceStatus === 'ACTIVE' || instanceStatus === 'RUNNING';
-  const isMaxUsersReached = isFreeShared ? users.length >= 1 : users.length >= 5;
+  const canCreate = !isFreeShared && capabilities.canCreate !== false; const canDelete = !isFreeShared && capabilities.canDelete !== false;
+  const canRotate = capabilities.canRotatePassword !== false; const canAssignRoles = capabilities.canAssignRoles === true;
 
-  return (
-    <div className="card space-y-4">
-      {actionError && (
-        <div className="p-3.5 rounded-[7px] bg-[var(--surface-soft)] border-2 border-[var(--border)] text-xs text-[var(--text-strong)] flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-[var(--text-strong)] shrink-0" />
-            <span>{actionError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActionError(null)}
-            className="text-[var(--text-muted)] hover:text-[var(--text-strong)] font-mono text-xs cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+  const refreshUsers = useCallback(async () => {
+    setLoadingUsers(true);
+    try {
+      const response = parseListResponse(await apiFetch<UserListResponse>(`/api/instances/${encodeURIComponent(instanceId)}/users`, { cache: 'no-store' }));
+      setUsers(response.users.map(mapUser)); setCapabilities(response.capabilities || {}); setActionError(null);
+    } catch (error) { setActionError(apiErrorMessage(error, 'Database users are temporarily unavailable.')); throw error; }
+    finally { setLoadingUsers(false); }
+  }, [instanceId]);
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-sm font-bold text-[var(--text-strong)] flex items-center gap-2">
-              <Users className="w-4 h-4 text-[var(--text-strong)]" />
-              <span>Database Users &amp; Access Control</span>
-            </h2>
-            <span className="px-2 py-0.5 rounded-[4px] text-[10px] font-mono bg-[var(--surface-soft)] text-[var(--text-strong)] border border-[var(--border)] font-bold">
-              {users.length}/{isFreeShared ? 1 : 5} User{isFreeShared ? '' : 's'}
-            </span>
-          </div>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            {isFreeShared
-              ? 'Free Shared databases have one tenant user. You can change its password when needed.'
-              : 'Manage authenticated users (max 5). You can reveal or copy user passwords directly.'}
-          </p>
-        </div>
+  useEffect(() => { void refreshUsers().catch(() => undefined); }, [refreshUsers]);
+  useEffect(() => { setUsers(initialUsers.map((user) => mapUser(user as unknown as Record<string, unknown>))); }, [initialUsers]);
 
-        {isActive && !isFreeShared && (
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            disabled={isMaxUsersReached}
-            title={isMaxUsersReached ? 'Maximum 5 database users reached' : 'Create Database User'}
-            className="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{isMaxUsersReached ? 'Limit Reached (5/5)' : 'Create Database User'}</span>
-          </button>
-        )}
-      </div>
+  const showCredential = (data: Record<string, unknown>, username: string, title: string) => {
+    const password = typeof data.generatedPassword === 'string' ? data.generatedPassword : typeof data.password === 'string' ? data.password : '';
+    if (password) setOneTimeSecret({ username, password, title });
+  };
+  const mutateAndRefresh = async (request: () => Promise<Response>) => {
+    setLoading(true); setActionError(null);
+    try {
+      const response = await request(); const data = await response.json().catch(() => ({})) as Record<string, unknown>;
+      if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Database user action failed.');
+      await refreshUsers(); router.refresh(); return data;
+    } catch (error) { setActionError(apiErrorMessage(error, error instanceof Error ? error.message : 'Database user action failed.')); throw error; }
+    finally { setLoading(false); }
+  };
 
-      {/* Users Table */}
-      <div className="border border-[var(--border)] rounded-[7px] overflow-hidden">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-[var(--surface-soft)] border-b border-[var(--border)] text-[var(--text-muted)] uppercase font-mono">
-            <tr>
-              <th className="py-2.5 px-4 font-medium">Username</th>
-              <th className="py-2.5 px-4 font-medium">Password</th>
-              <th className="py-2.5 px-4 font-medium">Created Date</th>
-              <th className="py-2.5 px-4 font-medium text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border)] font-mono">
-            {users.map((u) => {
-              const isVisible = Boolean(visiblePasswords[u.username]);
-              const hasPassword = Boolean(u.password);
-              const isCopied = copiedUser === u.username;
+  const createUser = async (event: React.FormEvent) => {
+    event.preventDefault(); const username = newUsername.trim(); if (!username || users.length >= maxUsers) return;
+    try { const data = await mutateAndRefresh(() => fetch(`/api/instances/${encodeURIComponent(instanceId)}/users`, { method: 'POST', body: { username, role: newRole, roles: [newRole] } })); showCredential(data, username, 'New Database User Created'); setNewUsername(''); setShowCreateModal(false); } catch { /* rendered above */ }
+  };
+  const rotatePassword = async (user: DatabaseUser) => {
+    if (!confirm(`Generate a new password for database user "${user.username}"?`)) return;
+    try { const data = await mutateAndRefresh(() => fetch(`/api/instances/${encodeURIComponent(instanceId)}/users/${encodeURIComponent(user.userId || user.username)}`, { method: 'POST' })); showCredential(data, user.username, 'Database User Password Reset'); } catch { /* rendered above */ }
+  };
+  const assignRole = async (user: DatabaseUser, role: string) => {
+    if (!role || role === user.role) return;
+    try { await mutateAndRefresh(() => fetch(`/api/instances/${encodeURIComponent(instanceId)}/users/${encodeURIComponent(user.userId || user.username)}`, { method: 'PATCH', body: { role, roles: [role] } })); } catch { /* rendered above */ }
+  };
+  const deleteUser = async () => {
+    if (!userToDelete) return;
+    try { await mutateAndRefresh(() => fetch(`/api/instances/${encodeURIComponent(instanceId)}/users/${encodeURIComponent(userToDelete)}`, { method: 'DELETE' })); setUserToDelete(null); } catch { /* rendered above */ }
+  };
+  const copySecret = async () => { if (!oneTimeSecret) return; await navigator.clipboard.writeText(oneTimeSecret.password); setCopied(true); setTimeout(() => setCopied(false), 2000); };
 
-              return (
-                <tr key={u.username} className="hover:bg-[var(--surface-soft)] transition-colors">
-                  <td className="py-2.5 px-4 font-semibold text-[var(--text-strong)]">
-                    <div className="flex items-center gap-1.5">
-                      <span>{u.username}</span>
-                      {u.role && (
-                        <span className="text-[10px] text-[var(--text-muted)] font-mono font-normal">
-                          ({u.role})
-                        </span>
-                      )}
-                    </div>
-                  </td>
-
-                  {/* Password Column with Show/Hide Toggle & Copy */}
-                  <td className="py-2.5 px-4">
-                    {hasPassword ? (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono text-[var(--text-strong)] select-all">
-                          {isVisible ? u.password : '••••••••••••••••'}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => togglePasswordVisibility(u.username)}
-                            className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-strong)] transition-colors cursor-pointer"
-                            title={isVisible ? 'Hide password' : 'Show password'}
-                          >
-                            {isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyUserPassword(u.username, u.password)}
-                            className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-strong)] transition-colors cursor-pointer"
-                            title="Copy password"
-                          >
-                            {isCopied ? <Check className="w-3.5 h-3.5 text-[var(--text-strong)]" /> : <Copy className="w-3.5 h-3.5" />}
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <span className="text-[11px] text-[var(--text-muted)] font-mono">
-                        ••••••••••••••••
-                      </span>
-                    )}
-                  </td>
-
-                  <td className="py-2.5 px-4 text-[var(--text-muted)]">
-                    {u.createdAt
-                      ? new Date(u.createdAt).toLocaleDateString('en-IN', {
-                          year: 'numeric',
-                          month: 'short',
-                          day: 'numeric',
-                        })
-                      : 'Date unavailable'}
-                  </td>
-
-                  <td className="py-2.5 px-4 text-right">
-                    <div className="inline-flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleResetPassword(u.username)}
-                        disabled={loading || !isActive}
-                        title={isFreeShared ? 'Change database password' : 'Reset and generate new password'}
-                        className="btn-secondary text-xs py-1 px-2.5 inline-flex items-center gap-1 disabled:opacity-50"
-                      >
-                        <KeyRound className="w-3 h-3" />
-                        <span>{isFreeShared ? 'Change Password' : 'Reset Password'}</span>
-                      </button>
-
-                      {!isFreeShared && (
-                        <button
-                          type="button"
-                          onClick={() => setUserToDelete(u.username)}
-                          disabled={loading || !isActive}
-                          title="Delete user"
-                          className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-strong)] hover:bg-[var(--surface-soft)] transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-            {users.length === 0 && (
-              <tr>
-                <td colSpan={4} className="py-6 text-center text-xs font-sans text-[var(--text-muted)]">
-                  No database users configured.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* CREATE USER MODAL */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[10px] max-w-md w-full p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[var(--text-strong)]">
-                Create Database User
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="text-[var(--text-muted)] hover:text-[var(--text-strong)] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateUser} className="space-y-4">
-              <div>
-                <label className="label mb-1.5">
-                  Username
-                </label>
-                <input
-                  type="text"
-                  value={newUsername}
-                  onChange={(e) => setNewUsername(e.target.value)}
-                  placeholder="e.g. app_backend_user"
-                  required
-                  className="input-field font-mono text-xs"
-                />
-                <span className="text-[11px] text-[var(--text-muted)] mt-1 block">
-                  3-24 alphanumeric characters or underscores.
-                </span>
-              </div>
-
-              {error && (
-                <div className="p-3 rounded-[7px] bg-[var(--surface-soft)] border border-[var(--border)] text-xs text-[var(--text-strong)]">
-                  {error}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border)]">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="btn-secondary text-xs py-2 px-3.5"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading || !newUsername.trim()}
-                  className="btn-primary text-xs py-2 px-4 inline-flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                  <span>Generate Password &amp; Create</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ONE-TIME PASSWORD DISPLAY MODAL */}
-      {oneTimeSecret && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[10px] max-w-lg w-full p-6 shadow-2xl space-y-5">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-[7px] bg-[var(--surface-soft)] text-[var(--text-strong)] flex items-center justify-center shrink-0 border border-[var(--border)]">
-                <KeyRound className="w-5 h-5" />
-              </div>
-              <div className="flex-1">
-                <h3 className="text-base font-bold text-[var(--text-strong)]">
-                  {oneTimeSecret.title}
-                </h3>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  User: <strong className="font-mono text-[var(--text-strong)]">{oneTimeSecret.username}</strong>
-                </p>
-              </div>
-            </div>
-
-            {/* Crucial Security Notice */}
-            <div className="p-3.5 rounded-[7px] bg-[var(--surface-soft)] border border-[var(--border)] text-xs text-[var(--text-secondary)] flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 text-[var(--text-strong)] shrink-0 mt-0.5" />
-              <div>
-                <strong className="block font-semibold text-[var(--text-strong)]">Copy this password now. You won&apos;t be able to view it again.</strong>
-                <p className="text-[11px] mt-0.5 text-[var(--text-muted)]">
-                  For your security, database passwords are never saved in recoverable plaintext on our servers.
-                </p>
-              </div>
-            </div>
-
-            {/* Password Box */}
-            <div className="space-y-1.5">
-              <label className="label">
-                Generated Password
-              </label>
-              <div className="flex items-center gap-2 p-3 rounded-[7px] bg-[var(--surface-soft)] border border-[var(--border)] font-mono text-sm text-[var(--text-strong)] break-all select-all font-bold">
-                <span className="flex-1">{oneTimeSecret.password}</span>
-                <button
-                  type="button"
-                  onClick={() => handleCopySecret(oneTimeSecret.password)}
-                  className="btn-secondary text-xs py-1 px-3 shrink-0 inline-flex items-center gap-1"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[var(--text-strong)]" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="pt-2 flex justify-end border-t border-[var(--border)]">
-              <button
-                type="button"
-                onClick={() => setOneTimeSecret(null)}
-                className="btn-primary text-xs py-2 px-6"
-              >
-                I have saved this password
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* CONFIRM DELETE USER MODAL */}
-      {userToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[10px] max-w-md w-full p-6 shadow-xl space-y-4">
-            <div className="flex items-center gap-2 text-[var(--text-strong)] font-bold text-sm">
-              <AlertTriangle className="w-4 h-4" />
-              <span>Delete Database User</span>
-            </div>
-
-            <p className="text-xs text-[var(--text-secondary)]">
-              Are you sure you want to permanently delete user <strong className="font-mono text-[var(--text-strong)]">&ldquo;{userToDelete}&rdquo;</strong>? Applications authenticating with these credentials will lose access immediately.
-            </p>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border)]">
-              <button
-                type="button"
-                onClick={() => setUserToDelete(null)}
-                disabled={deletingUser}
-                className="btn-secondary text-xs py-1.5 px-3"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteUser}
-                disabled={deletingUser}
-                className="btn-primary text-xs py-1.5 px-3 disabled:opacity-50 inline-flex items-center gap-1"
-              >
-                {deletingUser ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                <span>Delete User</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  return <div className="card space-y-4">
+    {actionError ? <div className="flex items-start justify-between gap-2 rounded-[7px] border-2 border-[var(--border)] bg-[var(--surface-soft)] p-3.5 text-xs text-[var(--text-strong)]" role="alert"><span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" />{actionError}</span><button type="button" onClick={() => setActionError(null)}><X className="h-4 w-4" /></button></div> : null}
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><h2 className="flex items-center gap-2 text-sm font-bold text-[var(--text-strong)]"><Users className="h-4 w-4" />Database Users &amp; Access Control</h2><span className="rounded-[4px] border border-[var(--border)] bg-[var(--surface-soft)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--text-strong)]">{users.length}/{isFreeShared ? 1 : maxUsers} User{isFreeShared ? '' : 's'}</span></div><p className="mt-0.5 text-xs text-[var(--text-secondary)]">{isFreeShared ? 'Free Shared databases have one tenant user. You can change its password when needed.' : 'Manage authenticated users (max 5). Passwords are only shown once after an authorized credential action.'}</p></div>{isActive && canCreate ? <button type="button" onClick={() => setShowCreateModal(true)} disabled={loading || users.length >= maxUsers} className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-3.5 w-3.5" />{users.length >= maxUsers ? `Limit Reached (${maxUsers}/${maxUsers})` : 'Create Database User'}</button> : null}</div>
+    <div className="overflow-hidden rounded-[7px] border border-[var(--border)]"><table className="w-full text-left text-xs"><thead className="border-b border-[var(--border)] bg-[var(--surface-soft)] font-mono uppercase text-[var(--text-muted)]"><tr><th className="px-4 py-2.5 font-medium">Username</th><th className="px-4 py-2.5 font-medium">Role</th><th className="px-4 py-2.5 font-medium">Password</th><th className="px-4 py-2.5 font-medium">Created Date</th><th className="px-4 py-2.5 text-right font-medium">Actions</th></tr></thead><tbody className="divide-y divide-[var(--border)] font-mono">
+      {loadingUsers && users.length === 0 ? <tr><td colSpan={5} className="py-6 text-center text-[var(--text-muted)]">Loading database users…</td></tr> : users.map((user) => <tr key={user.userId || user.username} className="transition-colors hover:bg-[var(--surface-soft)]"><td className="px-4 py-2.5 font-semibold text-[var(--text-strong)]">{user.username}{user.username.toLowerCase() === 'admin' ? <span className="ml-1.5 text-[10px] font-normal text-[var(--text-muted)]">(primary)</span> : null}</td><td className="px-4 py-2.5 text-[var(--text-muted)]">{canAssignRoles ? <select value={user.role || ''} onChange={(event) => void assignRole(user, event.target.value)} disabled={loading} className="input-field py-1 font-mono text-[11px]">{allowedRoles.map((role) => <option key={role} value={role}>{role}</option>)}</select> : (user.role || 'database_admin')}</td><td className="px-4 py-2.5 text-[var(--text-muted)]">••••••••••••••••</td><td className="px-4 py-2.5 text-[var(--text-muted)]">{user.createdAt ? new Date(user.createdAt).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) : 'Date unavailable'}</td><td className="px-4 py-2.5 text-right"><div className="inline-flex items-center gap-2">{isActive && canRotate ? <button type="button" onClick={() => void rotatePassword(user)} disabled={loading} className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs disabled:opacity-50"><KeyRound className="h-3 w-3" />{isFreeShared ? 'Change Password' : 'Reset Password'}</button> : null}{canDelete && user.username.toLowerCase() !== 'admin' ? <button type="button" onClick={() => setUserToDelete(user.userId || user.username)} disabled={loading} title="Delete user" className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--text-strong)] disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /></button> : null}</div></td></tr>)}
+      {!loadingUsers && users.length === 0 && !actionError ? <tr><td colSpan={5} className="py-6 text-center text-[var(--text-muted)]">No database users configured.</td></tr> : null}
+    </tbody></table></div>
+    {showCreateModal ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"><div className="w-full max-w-md space-y-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl"><div className="flex items-center justify-between"><h3 className="text-base font-bold text-[var(--text-strong)]">Create Database User</h3><button type="button" onClick={() => setShowCreateModal(false)}><X className="h-5 w-5" /></button></div><form onSubmit={createUser} className="space-y-4"><div><label className="label mb-1.5">Username</label><input value={newUsername} onChange={(event) => setNewUsername(event.target.value)} required className="input-field font-mono text-xs" placeholder="e.g. app_backend_user" /></div><div><label className="label mb-1.5">Database role</label><select value={newRole} onChange={(event) => setNewRole(event.target.value)} className="input-field font-mono text-xs">{allowedRoles.map((role) => <option key={role} value={role}>{role}</option>)}</select></div><div className="flex justify-end gap-2 border-t border-[var(--border)] pt-2"><button type="button" onClick={() => setShowCreateModal(false)} className="btn-secondary px-3.5 py-2 text-xs">Cancel</button><button type="submit" disabled={loading || !newUsername.trim()} className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs disabled:opacity-50">{loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Generate Password &amp; Create</button></div></form></div></div> : null}
+    {oneTimeSecret ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"><div className="w-full max-w-lg space-y-5 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl"><div className="flex items-start gap-3"><ShieldAlert className="mt-1 h-5 w-5 shrink-0" /><div><h3 className="text-base font-bold text-[var(--text-strong)]">{oneTimeSecret.title}</h3><p className="mt-0.5 text-xs text-[var(--text-secondary)]">User: <strong className="font-mono">{oneTimeSecret.username}</strong></p></div></div><p className="rounded-[7px] border border-[var(--border)] bg-[var(--surface-soft)] p-3.5 text-xs text-[var(--text-secondary)]">Copy this password now. It is available only from this authorized credential response.</p><div className="flex items-center gap-2 break-all rounded-[7px] border border-[var(--border)] bg-[var(--surface-soft)] p-3 font-mono text-sm font-bold text-[var(--text-strong)]"><span className="flex-1">{oneTimeSecret.password}</span><button type="button" onClick={() => void copySecret()} className="btn-secondary inline-flex shrink-0 items-center gap-1 px-3 py-1 text-xs">{copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}{copied ? 'Copied' : 'Copy'}</button></div><div className="flex justify-end border-t border-[var(--border)] pt-2"><button type="button" onClick={() => setOneTimeSecret(null)} className="btn-primary px-6 py-2 text-xs">I have saved this password</button></div></div></div> : null}
+    {userToDelete ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"><div className="w-full max-w-md space-y-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl"><h3 className="flex items-center gap-2 text-sm font-bold"><AlertTriangle className="h-4 w-4" />Delete Database User</h3><p className="text-xs text-[var(--text-secondary)]">This permanently removes the non-primary database user and its access.</p><div className="flex justify-end gap-2 border-t border-[var(--border)] pt-2"><button type="button" onClick={() => setUserToDelete(null)} className="btn-secondary px-3 py-1.5 text-xs">Cancel</button><button type="button" onClick={() => void deleteUser()} disabled={loading} className="btn-primary px-3 py-1.5 text-xs disabled:opacity-50">Delete User</button></div></div></div> : null}
+  </div>;
 }
