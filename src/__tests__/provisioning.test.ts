@@ -61,9 +61,8 @@ describe('Provisioning Service & Credentials', () => {
     expect(uri).toContain('app%3Auser%40prod');
     expect(uri).toContain('p%40ss%2Fword%23123%21');
     expect(uri).toContain('db-mumbai-01.liorandb.net:27018');
-    expect(uri).toContain('app_data%2Fmain');
-    expect(uri).toContain('tls=true');
-    expect(uri).toContain('poolSize=10');
+    expect(uri).not.toContain('app_data%2Fmain');
+    expect(uri).not.toContain('?');
 
     // Parse it back
     const parsed = parseLioranDBConnectionUri(uri);
@@ -72,9 +71,8 @@ describe('Provisioning Service & Credentials', () => {
     expect(parsed.password).toBe('p@ss/word#123!');
     expect(parsed.host).toBe('db-mumbai-01.liorandb.net');
     expect(parsed.port).toBe(27018);
-    expect(parsed.databaseName).toBe('app_data/main');
-    expect(parsed.options.tls).toBe('true');
-    expect(parsed.options.poolSize).toBe('10');
+    expect(parsed.databaseName).toBe('default');
+    expect(parsed.options).toEqual({});
   });
 
   test('maskLioranDBConnectionUri redacts sensitive password from URI for safe logs and display', () => {

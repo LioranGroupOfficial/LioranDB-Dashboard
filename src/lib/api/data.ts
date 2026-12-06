@@ -11,6 +11,8 @@ export interface ApiInstance {
   hourlyRatePaise?: number;
   host?: string;
   port?: number;
+  grpcUrl?: string;
+  grpcPort?: number;
   databaseName?: string;
   username?: string;
   backupEnabled?: boolean;
@@ -25,6 +27,8 @@ export interface ApiInstance {
   providerDeploymentId?: string;
   hostingNodeId?: string;
   databaseUsers?: Array<{ username: string; role?: string; status?: string; createdAt?: string; password?: string }>;
+  connectionUri?: string | null;
+  connectionReady?: boolean;
 }
 
 export interface CustomerDashboardSummary {

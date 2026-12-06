@@ -129,14 +129,17 @@ async function createDatabaseConnection(previousClient: LioranDBClient | null): 
       parsed.port === 8443 ||
       (!parsed.isLoopbackHost && !uri.includes('127.0.0.1') && !uri.includes('localhost'));
 
-    const transport = (process.env.LIORANDB_TRANSPORT as 'grpc' | 'http' | 'auto') || 'grpc';
-    const allowHttpFallback = process.env.LIORANDB_ALLOW_HTTP_FALLBACK === 'true';
+    const configuredTransport = (process.env.LIORANDB_TRANSPORT || 'grpc').trim().toLowerCase();
+    if (configuredTransport !== 'grpc' && configuredTransport !== 'http') {
+      throw new ConnectionError('LIORANDB_TRANSPORT must be grpc or http; implicit LWP/auto selection is unsupported.');
+    }
+    const transport = configuredTransport as 'grpc' | 'http';
 
     // Retain the client even if connect() fails, so its resources can close.
     client = new LioranDBClient(uri, {
       tls: isTls,
       transport,
-      allowHttpFallback,
+      allowHttpFallback: false,
       timeoutMS: 15000,
       connectTimeoutMS: 10000,
       requestTimeoutMS: 15000,

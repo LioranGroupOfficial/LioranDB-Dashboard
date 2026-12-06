@@ -26,7 +26,7 @@ export default function DatabaseActions({ db }: Props) {
 
     setLoading(true);
     try {
-      const res = await fetch(`/api/admin/provision/${db.id}/suspend`, {
+      const res = await fetch(`/api/admin/instances/${db.id}/suspend`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason }),
@@ -44,7 +44,7 @@ export default function DatabaseActions({ db }: Props) {
 
     setLoading(true);
     try {
-      const res = await fetch(`/api/admin/provision/${db.id}/resume`, {
+      const res = await fetch(`/api/admin/instances/${db.id}/resume`, {
         method: 'POST',
       });
       if (res.ok) router.refresh();

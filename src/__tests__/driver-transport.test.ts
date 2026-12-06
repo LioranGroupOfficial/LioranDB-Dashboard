@@ -33,7 +33,7 @@ describe('LioranDB Driver gRPC Transport Configuration', () => {
     expect(second.client.isConnected()).toBe(true);
   });
 
-  test('buildLioranDBConnectionUri encodes transport="grpc" and allowHttpFallback="false"', () => {
+  test('buildLioranDBConnectionUri preserves the minimal base URI', () => {
     const uri = buildLioranDBConnectionUri({
       username: 'admin',
       password: 'password123',
@@ -44,11 +44,10 @@ describe('LioranDB Driver gRPC Transport Configuration', () => {
       allowHttpFallback: false,
     });
 
-    expect(uri).toContain('transport=grpc');
-    expect(uri).toContain('allowHttpFallback=false');
+    expect(uri).not.toContain('?');
 
     const parsed = parseLioranDBConnectionUri(uri);
-    expect(parsed.transport).toBe('grpc');
-    expect(parsed.allowHttpFallback).toBe(false);
+    expect(parsed.transport).toBeUndefined();
+    expect(parsed.allowHttpFallback).toBeUndefined();
   });
 });

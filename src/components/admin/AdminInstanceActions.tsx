@@ -68,7 +68,7 @@ export default function AdminInstanceActions({ instanceId, instanceName, status 
       const res = await fetch(`/api/admin/instances/${instanceId}/terminate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: 'Terminated by administrator' }),
+        body: JSON.stringify({ confirmation: instanceName, reason: 'Terminated by administrator' }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to terminate instance');
@@ -90,7 +90,9 @@ export default function AdminInstanceActions({ instanceId, instanceName, status 
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to reset password');
-      setNewPassword(data.temporaryPassword);
+      const password = data.result?.newGeneratedRootPassword || data.result?.newGeneratedPassword;
+      if (typeof password !== 'string' || !password) throw new Error('The control plane did not return a new credential.');
+      setNewPassword(password);
       setShowResetModal(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Action failed');

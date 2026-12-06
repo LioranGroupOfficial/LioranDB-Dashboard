@@ -36,9 +36,10 @@ export default function OpenStudioButton({ db, className = '' }: { db: DatabaseC
         cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
-      const data = await response.json().catch(() => null) as { url?: unknown; error?: unknown; message?: unknown } | null;
+      const data = await response.json().catch(() => null) as { url?: unknown; error?: unknown; message?: unknown; requestId?: unknown } | null;
       if (!response.ok || typeof data?.url !== 'string') {
-        throw new Error(sanitizeLaunchError(data?.message || data?.error || 'Studio handoff failed.'));
+        const reference = typeof data?.requestId === 'string' ? ` Reference: ${data.requestId}` : '';
+        throw new Error(`${sanitizeLaunchError(data?.message || data?.error || 'Studio handoff failed.')}${reference}`);
       }
       if (!studioWindow) throw new Error('Please allow pop-ups to open Studio.');
       studioWindow.opener = null;

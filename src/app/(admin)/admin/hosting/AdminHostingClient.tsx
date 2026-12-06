@@ -1,6 +1,7 @@
 'use client';
 
-import { apiRequest as fetch } from '@/lib/api/client';
+import { apiErrorMessage, apiFetch, apiRequest as fetch } from '@/lib/api/client';
+import { hostingDiagnosticFailureMessage, hostingDiagnosticIsHealthy, parseHostingDiagnosticResponse, type HostingDiagnosticResponse } from '@/lib/hosting-diagnostic';
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -116,7 +117,7 @@ export default function AdminHostingClient({ initialNodes }: Props) {
     open: boolean;
     nodeName: string;
     loading: boolean;
-    data?: any;
+    data?: HostingDiagnosticResponse;
     error?: string;
   } | null>(null);
 
@@ -165,9 +166,8 @@ export default function AdminHostingClient({ initialNodes }: Props) {
       loading: true,
     });
     try {
-      const res = await fetch(`/api/admin/hosting/${node._id}/test`, { method: 'POST' });
-      const data = await res.json();
-      if (data.healthy || (data.success && data.healthStatus === 'HEALTHY')) {
+      const data = parseHostingDiagnosticResponse(await apiFetch<unknown>(`/api/admin/hosting/${node._id}/test`, { method: 'POST' }));
+      if (hostingDiagnosticIsHealthy(data)) {
         setDiagnosticModal({
           open: true,
           nodeName: node.name,
@@ -183,17 +183,17 @@ export default function AdminHostingClient({ initialNodes }: Props) {
           open: true,
           nodeName: node.name,
           loading: false,
-          error: data.error || 'Connection check failed',
+          error: hostingDiagnosticFailureMessage(data),
           data,
         });
         setFeedbackMsg({
           type: 'error',
-          text: `Node "${node.name}" test failed: ${data.error || 'Unknown error'}`,
+          text: `Node "${node.name}" test failed: ${hostingDiagnosticFailureMessage(data)}`,
         });
       }
       await refreshNodes();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Network error testing node';
+      const msg = apiErrorMessage(err, 'Network error testing node');
       setDiagnosticModal({
         open: true,
         nodeName: node.name,
@@ -248,11 +248,6 @@ export default function AdminHostingClient({ initialNodes }: Props) {
   // Toggle Node Enabled / Disabled
   async function handleToggleDisableNode(node: AdminHostingNodeItem) {
     const isCurrentlyDisabled = node.status === 'DISABLED';
-    if (!isCurrentlyDisabled && node.currentAssignedCount > 0) {
-      alert(`Cannot disable hosting node "${node.name}" because it currently has an active customer database assigned.`);
-      return;
-    }
-
     const actionText = isCurrentlyDisabled ? 'enable' : 'disable';
     if (!confirm(`Are you sure you want to ${actionText} hosting node "${node.name}"?`)) {
       return;
@@ -292,18 +287,16 @@ export default function AdminHostingClient({ initialNodes }: Props) {
     setTestingForm(true);
     setFormTestResult(null);
     try {
-      const res = await fetch('/api/admin/hosting/test', {
+      const data = await apiFetch<{ healthy?: boolean; success?: boolean; serverIdentity?: string; serverVersion?: string; latencyMs?: number; error?: string }>('/api/admin/hosting/test', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           endpoint: formControlPlaneEndpoint.trim() || undefined,
           host: formDbUrl.trim(),
           port: Number(formPort),
           protocol: formProtocol,
           token: formControlPlaneToken.trim() || undefined,
-        }),
+        },
       });
-      const data = await res.json();
       if (data.healthy || data.success) {
         setFormTestResult({
           success: true,
@@ -527,14 +520,14 @@ export default function AdminHostingClient({ initialNodes }: Props) {
   // Stats
   const stats = useMemo(() => {
     const totalNodes = nodes.length;
-    const healthyNodes = nodes.filter((n) => n.healthStatus === 'HEALTHY' && n.status !== 'QUARANTINED').length;
+    const healthyNodes = nodes.filter((n) => String(n.healthStatus || '').toUpperCase() === 'HEALTHY').length;
     const availableNodes = nodes.filter(
       (n) =>
         (n.status === 'AVAILABLE' || n.status === 'ACTIVE') &&
         (n.availableCapacity === undefined ? n.currentAssignedCount === 0 : n.availableCapacity > 0) &&
         !n.quarantineReason
     ).length;
-    const totalAssigned = nodes.filter((n) => n.currentAssignedCount > 0 || n.status === 'ASSIGNED').length;
+    const totalAssigned = nodes.reduce((sum, n) => sum + Math.max(0, n.currentAssignedCount || 0), 0);
 
     return { totalNodes, healthyNodes, availableNodes, totalAssigned };
   }, [nodes]);
@@ -1378,7 +1371,7 @@ export default function AdminHostingClient({ initialNodes }: Props) {
                   Probing Rust control plane `/v1/admin/status`...
                 </p>
               </div>
-            ) : diagnosticModal.error ? (
+            ) : diagnosticModal.error && !diagnosticModal.data ? (
               <div className="space-y-3">
                 <div className="p-3 bg-[var(--surface-soft)] border border-[var(--border-strong)] rounded-[7px] text-xs text-[var(--text-strong)]">
                   <div className="flex items-center gap-2 font-bold mb-1">
@@ -1387,40 +1380,35 @@ export default function AdminHostingClient({ initialNodes }: Props) {
                   </div>
                   <p className="font-mono text-[11px] text-[var(--text-muted)]">{diagnosticModal.error}</p>
                 </div>
-                {diagnosticModal.data?.endpoint && (
-                  <p className="text-[11px] text-[var(--text-muted)] font-mono">
-                    Target Endpoint: {diagnosticModal.data.endpoint}
-                  </p>
-                )}
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="p-3 bg-[var(--surface-2)] border border-[var(--border-strong)] rounded-[7px] text-xs text-[var(--text-strong)]">
                   <div className="flex items-center gap-2 font-bold">
                     <CheckCircle2 className="w-4 h-4 shrink-0 text-[var(--text-strong)]" />
-                    <span>LioranDB Rust Server Healthy &amp; Online</span>
+                    <span>{diagnosticModal.data && hostingDiagnosticIsHealthy(diagnosticModal.data) ? 'LioranDB Rust Server Healthy & Online' : 'Diagnostic completed with an unhealthy status'}</span>
                   </div>
                   <p className="text-[11px] mt-1 text-[var(--text-muted)] font-mono">
-                    Response received in {diagnosticModal.data?.latencyMs}ms. Control plane verified healthy (Status: {diagnosticModal.data?.status || 'AVAILABLE'}, Health: {diagnosticModal.data?.healthStatus || 'HEALTHY'}).
+                    Response received in {diagnosticModal.data?.latencyMs ?? 'Unavailable'}ms. Control plane status: {diagnosticModal.data?.status.status}, State: {diagnosticModal.data?.status.state}.
                   </p>
                 </div>
 
                 <div className="bg-[var(--surface-soft)] border border-[var(--border)] rounded-[7px] p-3 space-y-2 text-xs font-mono">
                   <div className="flex justify-between">
                     <span className="text-[var(--text-muted)]">Server Identity:</span>
-                    <span className="font-bold text-[var(--text-strong)]">{diagnosticModal.data?.serverIdentity || 'node-1'}</span>
+                    <span className="font-bold text-[var(--text-strong)]">{diagnosticModal.data?.status.instanceId || 'Unavailable'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-muted)]">Engine Version:</span>
-                    <span className="font-bold text-[var(--text-strong)]">v{diagnosticModal.data?.serverVersion || '2.4.1'}</span>
+                    <span className="font-bold text-[var(--text-strong)]">v{diagnosticModal.data?.status.version || 'Unavailable'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-muted)]">Health Status:</span>
-                    <span className="text-[var(--text-strong)] font-bold">{diagnosticModal.data?.healthStatus || 'HEALTHY'}</span>
+                    <span className="text-[var(--text-strong)] font-bold">{diagnosticModal.data?.status.state || 'Unavailable'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-muted)]">Allocation Status:</span>
-                    <span className="font-bold text-[var(--text-strong)]">{diagnosticModal.data?.status || 'AVAILABLE'}</span>
+                    <span className="font-bold text-[var(--text-strong)]">{diagnosticModal.data?.status.status || 'Unavailable'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-muted)]">Endpoint:</span>
@@ -1428,11 +1416,11 @@ export default function AdminHostingClient({ initialNodes }: Props) {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-muted)]">Databases Count:</span>
-                    <span className="text-[var(--text-strong)]">{diagnosticModal.data?.databaseCount ?? 0}</span>
+                    <span className="text-[var(--text-strong)]">{diagnosticModal.data?.status.databaseCount ?? 'Unavailable'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-muted)]">Uptime:</span>
-                    <span className="text-[var(--text-strong)]">{diagnosticModal.data?.uptimeSeconds ?? 0}s</span>
+                    <span className="text-[var(--text-strong)]">{diagnosticModal.data?.status.uptimeSeconds ?? 'Unavailable'}{diagnosticModal.data?.status.uptimeSeconds !== undefined ? 's' : ''}</span>
                   </div>
                 </div>
               </div>

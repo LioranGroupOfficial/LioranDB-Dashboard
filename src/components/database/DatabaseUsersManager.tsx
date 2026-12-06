@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 
 export interface DatabaseUser {
+  userId?: string;
   username: string;
   role?: string;
   status?: string;
@@ -133,19 +134,21 @@ export default function DatabaseUsersManager({
 
       setShowCreateModal(false);
       setNewUsername('');
+      const actualUsername = typeof data.username === 'string' ? data.username : username;
       const newUser: DatabaseUser = {
-        username,
+        userId: data.userId,
+        username: actualUsername,
         role: data.role || 'read_write',
         status: 'ACTIVE',
         password: data.generatedPassword,
         createdAt: new Date().toISOString(),
       };
       setUsers((prev) => [...prev, newUser]);
-      setVisiblePasswords((prev) => ({ ...prev, [username]: true }));
+      setVisiblePasswords((prev) => ({ ...prev, [actualUsername]: true }));
 
       // Display password modal
       setOneTimeSecret({
-        username,
+        username: actualUsername,
         password: data.generatedPassword,
         title: 'New Database User Created',
       });

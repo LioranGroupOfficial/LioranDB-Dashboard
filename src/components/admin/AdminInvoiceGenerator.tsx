@@ -19,7 +19,7 @@ export default function AdminInvoiceGenerator() {
     setLoading(true);
     setResult(null);
     try {
-      const res = await fetch('/api/admin/billing/invoices/generate', {
+      const res = await fetch('/api/admin/billing/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),

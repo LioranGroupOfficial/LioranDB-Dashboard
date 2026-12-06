@@ -140,6 +140,7 @@ export interface DatabaseConnection {
   status: string;
   provisionedAt?: string;
   serverHealth?: string;
+  connectionReady?: boolean;
 }
 
 export function studioUnavailableReason(db: DatabaseConnection): string | null {
@@ -148,6 +149,9 @@ export function studioUnavailableReason(db: DatabaseConnection): string | null {
   }
   if (!['ACTIVE', 'RUNNING'].includes(db.status) || !db.provisionedAt) {
     return 'Studio requires a provisioned, running database.';
+  }
+  if (db.connectionReady === false) {
+    return 'The allocation is not verified ready yet. Please refresh shortly.';
   }
   if (db.serverHealth && db.serverHealth !== 'HEALTHY') {
     return 'Studio is unavailable while this database is not healthy.';
@@ -166,6 +170,9 @@ export function studioHandoffUnavailableReason(db: DatabaseConnection): string |
   }
   if (!['ACTIVE', 'RUNNING'].includes(db.status) || !db.provisionedAt) {
     return 'Studio requires a provisioned, running database.';
+  }
+  if (db.connectionReady === false) {
+    return 'The allocation is not verified ready yet. Please refresh shortly.';
   }
   if (db.serverHealth && db.serverHealth !== 'HEALTHY') {
     return 'Studio is unavailable while this database is not healthy.';

@@ -169,8 +169,8 @@ export class RealLioranDBProvisioningProvider implements LioranProvisioningProvi
         database: params.databaseName || 'default',
         scheme: isTls ? 'liorandb+https' : 'liorandb',
         tls: isTls,
-        transport: 'auto',
-        allowHttpFallback: true,
+        transport: 'grpc',
+        allowHttpFallback: false,
       });
 
       // A factory-reset Rust instance has no customer database yet. Creating
@@ -233,8 +233,8 @@ export class RealLioranDBProvisioningProvider implements LioranProvisioningProvi
         database: instance.databaseName || 'default',
         scheme: isTls ? 'liorandb+https' : 'liorandb',
         tls: isTls,
-        transport: 'auto',
-        allowHttpFallback: true,
+        transport: 'grpc',
+        allowHttpFallback: false,
       });
 
       instance.encryptedConnectionUri = encrypt(newUri);
@@ -321,8 +321,8 @@ export class RealLioranDBProvisioningProvider implements LioranProvisioningProvi
         database: instance.databaseName || 'default',
         scheme: isTls ? 'liorandb+https' : 'liorandb',
         tls: isTls,
-        transport: 'auto',
-        allowHttpFallback: true,
+        transport: 'grpc',
+        allowHttpFallback: false,
       });
 
       instance.encryptedConnectionUri = encrypt(newUri);
@@ -1195,8 +1195,8 @@ export async function allocateAndProvisionInstance(
     try {
       const { LioranDBClient } = await import('@liorandb/driver');
       const testClient = await LioranDBClient.connect(deploymentResult.nativeConnectionUri, {
-        transport: 'auto',
-        allowHttpFallback: true,
+        transport: 'grpc',
+        allowHttpFallback: false,
         timeoutMS: 10000,
         connectTimeoutMS: 5000,
         requestTimeoutMS: 10000,
@@ -1454,8 +1454,8 @@ export async function provisionInstance(
     try {
       const { LioranDBClient } = await import('@liorandb/driver');
       const testClient = await LioranDBClient.connect(deploymentResult.nativeConnectionUri, {
-        transport: 'auto',
-        allowHttpFallback: true,
+        transport: 'grpc',
+        allowHttpFallback: false,
         timeoutMS: 10000,
         connectTimeoutMS: 5000,
         requestTimeoutMS: 10000,

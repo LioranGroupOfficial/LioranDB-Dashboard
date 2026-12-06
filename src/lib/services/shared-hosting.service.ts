@@ -67,9 +67,9 @@ export interface SharedHostingSnapshot {
   storage: RustSharedHostingStorage;
   serverStatus: {
     status: string;
-    version: string;
+    version?: string;
     memoryBytesUsed?: number;
-    uptimeSeconds: number;
+    uptimeSeconds?: number;
   };
   nodeName: string;
   measuredAt: string;
@@ -1108,8 +1108,8 @@ function buildSharedConnectionUri(
     port,
     database: logicalDatabaseName,
     tls: true,
-    transport: 'auto',
-    allowHttpFallback: true,
+    transport: 'grpc',
+    allowHttpFallback: false,
   });
 }
 
