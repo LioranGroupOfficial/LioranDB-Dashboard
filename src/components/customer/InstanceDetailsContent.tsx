@@ -20,6 +20,7 @@ export default function InstanceDetailsContent({ id }: { id: string }) {
   const [instance, setInstance] = useState<DetailInstance | null>(null);
   const [users, setUsers] = useState<Array<{ username: string; role?: string; status?: string; createdAt: string }>>([]);
   const [error, setError] = useState('');
+  const [usersError, setUsersError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -28,8 +29,15 @@ export default function InstanceDetailsContent({ id }: { id: string }) {
         if (!active) return;
         setInstance(response.instance);
         const instanceId = String(response.instance?._id || response.instance?.id || id);
-        const userResponse = await apiFetch<{ users?: Array<{ username: string; role?: string; status?: string; createdAt?: string }> }>(`/api/instances/${encodeURIComponent(instanceId)}/users`, { cache: 'no-store' }).catch(() => ({ users: [] }));
-        if (active) setUsers((userResponse.users || []).map((user) => ({ ...user, createdAt: user.createdAt || new Date().toISOString() })));
+        try {
+          const userResponse = await apiFetch<{ users?: Array<{ username: string; role?: string; status?: string; createdAt?: string }> }>(`/api/instances/${encodeURIComponent(instanceId)}/users`, { cache: 'no-store' });
+          if (active) {
+            setUsers((userResponse.users || []).map((user) => ({ ...user, createdAt: user.createdAt || new Date().toISOString() })));
+            setUsersError('');
+          }
+        } catch {
+          if (active) setUsersError('Database users could not be loaded. Refresh to try again.');
+        }
       })
       .catch(() => { if (active) setError('This database could not be loaded.'); });
     return () => { active = false; };
@@ -70,7 +78,8 @@ export default function InstanceDetailsContent({ id }: { id: string }) {
     {instance.couponCode ? <div className="flex items-center gap-2 border-2 border-[var(--hairline-strong)] p-3.5 text-xs"><Tag className="h-4 w-4" />Promo discount <strong>{instance.couponDiscountPercentage}% OFF</strong> applied ({instance.couponCode}).</div> : null}
     <DatabaseCredentials key={dbData.id} db={dbData} />
     <DatabaseMigration />
-    <DatabaseUsersManager instanceId={instanceId} initialUsers={users} instanceStatus={instance.status} isFreeShared={instance.planId === 'free'} primaryUsername={instance.username} />
+    {usersError ? <div role="alert" className="card p-4 text-xs text-[var(--text-secondary)]">{usersError}</div> : null}
+    <DatabaseUsersManager key={`${instanceId}:${users.map((user) => user.username).join('|')}`} instanceId={instanceId} initialUsers={users} instanceStatus={instance.status} isFreeShared={instance.planId === 'free'} primaryUsername={instance.username} />
     {instance.status !== 'TERMINATED' && instance.status !== 'DELETED' ? <div className="card space-y-4 border-2 border-[var(--border)] p-6"><h2 className="text-sm font-bold uppercase tracking-wider">Danger Zone</h2><p className="text-xs text-[var(--text-secondary)]">Terminating this database stops usage accumulation and erases stored documents.</p><CancelInstanceModal instanceId={instanceId} instanceName={instance.name} /></div> : null}
   </div>;
 }
