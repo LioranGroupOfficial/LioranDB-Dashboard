@@ -1,8 +1,8 @@
 'use client';
 
-import { apiRequest as fetch } from '@/lib/api/client';
+import { apiFetch, apiRequest as fetch } from '@/lib/api/client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Users,
@@ -33,7 +33,6 @@ interface Props {
   initialUsers: DatabaseUser[];
   instanceStatus: string;
   isFreeShared?: boolean;
-  primaryUsername?: string;
 }
 
 export default function DatabaseUsersManager({
@@ -41,16 +40,9 @@ export default function DatabaseUsersManager({
   initialUsers,
   instanceStatus,
   isFreeShared = false,
-  primaryUsername,
 }: Props) {
   const router = useRouter();
-  const primaryUsers = primaryUsername
-    ? initialUsers.filter((user) => user.username.toLowerCase() === primaryUsername.toLowerCase())
-    : [];
-  const initialVisibleUsers = isFreeShared
-    ? (primaryUsers.length > 0 ? primaryUsers : initialUsers).slice(0, 1)
-    : initialUsers;
-  const [users, setUsers] = useState<DatabaseUser[]>(initialVisibleUsers);
+  const [users, setUsers] = useState<DatabaseUser[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newUsername, setNewUsername] = useState('');
   const [loading, setLoading] = useState(false);
@@ -73,6 +65,28 @@ export default function DatabaseUsersManager({
   const [deletingUser, setDeletingUser] = useState(false);
 
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUsers(initialUsers);
+  }, [initialUsers]);
+
+  const refreshUsers = async () => {
+    const response = await apiFetch<{
+      users?: Array<{
+        userId?: string;
+        username: string;
+        role?: string;
+        status?: string;
+        password?: string;
+        createdAt?: string;
+      }>;
+    }>(`/api/instances/${encodeURIComponent(instanceId)}/users`, { cache: 'no-store' });
+
+    setUsers((response.users || []).map((user) => ({
+      ...user,
+      createdAt: user.createdAt || '',
+    })));
+  };
 
   const togglePasswordVisibility = (username: string) => {
     setVisiblePasswords((prev) => ({
@@ -135,26 +149,21 @@ export default function DatabaseUsersManager({
       setShowCreateModal(false);
       setNewUsername('');
       const actualUsername = typeof data.username === 'string' ? data.username : username;
-      const newUser: DatabaseUser = {
-        userId: data.userId,
-        username: actualUsername,
-        role: data.role || 'read_write',
-        status: 'ACTIVE',
-        password: data.generatedPassword,
-        createdAt: new Date().toISOString(),
-      };
-      setUsers((prev) => [...prev, newUser]);
-      setVisiblePasswords((prev) => ({ ...prev, [actualUsername]: true }));
 
       // Display password modal
-      setOneTimeSecret({
-        username: actualUsername,
-        password: data.generatedPassword,
-        title: 'New Database User Created',
-      });
+      if (typeof data.generatedPassword === 'string' && data.generatedPassword) {
+        setOneTimeSecret({
+          username: actualUsername,
+          password: data.generatedPassword,
+          title: 'New Database User Created',
+        });
+      }
+      await refreshUsers();
       router.refresh();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Creation failed');
+      const message = err instanceof Error ? err.message : 'Creation failed';
+      setError(message);
+      setActionError(message);
     } finally {
       setLoading(false);
     }
@@ -178,16 +187,14 @@ export default function DatabaseUsersManager({
         throw new Error(data.error || 'Failed to reset password');
       }
 
-      setUsers((prev) =>
-        prev.map((u) => (u.username === username ? { ...u, password: data.generatedPassword } : u))
-      );
-      setVisiblePasswords((prev) => ({ ...prev, [username]: true }));
-
-      setOneTimeSecret({
-        username,
-        password: data.generatedPassword,
-        title: 'Database User Password Reset',
-      });
+      if (typeof data.generatedPassword === 'string' && data.generatedPassword) {
+        setOneTimeSecret({
+          username,
+          password: data.generatedPassword,
+          title: 'Database User Password Reset',
+        });
+      }
+      await refreshUsers();
       router.refresh();
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'Password reset failed. Please try again.');
@@ -217,7 +224,7 @@ export default function DatabaseUsersManager({
         throw new Error(data.error || 'Failed to delete user');
       }
 
-      setUsers((prev) => prev.filter((u) => u.username !== userToDelete));
+      await refreshUsers();
       setUserToDelete(null);
       router.refresh();
     } catch (err: unknown) {
@@ -344,11 +351,13 @@ export default function DatabaseUsersManager({
                   </td>
 
                   <td className="py-2.5 px-4 text-[var(--text-muted)]">
-                    {new Date(u.createdAt).toLocaleDateString('en-IN', {
-                      year: 'numeric',
-                      month: 'short',
-                      day: 'numeric',
-                    })}
+                    {u.createdAt
+                      ? new Date(u.createdAt).toLocaleDateString('en-IN', {
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                        })
+                      : 'Date unavailable'}
                   </td>
 
                   <td className="py-2.5 px-4 text-right">

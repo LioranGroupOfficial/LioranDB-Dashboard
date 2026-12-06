@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Activity, ArrowLeft, BookOpen, Clock, CreditCard, ShieldCheck, Tag } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { apiFetch } from '@/lib/api/client';
+import { apiErrorMessage, apiFetch } from '@/lib/api/client';
 import type { ApiInstance } from '@/lib/api/data';
 import { getPlan, formatPaiseToRupees } from '@/lib/plans';
 import DatabaseCredentials from '@/components/database/DatabaseCredentials';
@@ -19,7 +19,7 @@ type DetailInstance = ApiInstance & { usage?: { billableHours?: number; totalPai
 
 export default function InstanceDetailsContent({ id }: { id: string }) {
   const [instance, setInstance] = useState<DetailInstance | null>(null);
-  const [users, setUsers] = useState<Array<{ username: string; role?: string; status?: string; createdAt: string }>>([]);
+  const [users, setUsers] = useState<Array<{ userId?: string; username: string; role?: string; status?: string; password?: string; createdAt: string }>>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -41,10 +41,12 @@ export default function InstanceDetailsContent({ id }: { id: string }) {
           username: credentials?.username || response.instance.username,
         });
         const instanceId = String(response.instance?._id || response.instance?.id || id);
-        const userResponse = await apiFetch<{ users?: Array<{ userId?: string; username: string; role?: string; status?: string; createdAt?: string }> }>(`/api/instances/${encodeURIComponent(instanceId)}/users`, { cache: 'no-store' });
-        if (active) setUsers((userResponse.users || []).map((user) => ({ ...user, createdAt: user.createdAt || new Date().toISOString() })));
+        const userResponse = await apiFetch<{ users?: Array<{ userId?: string; username: string; role?: string; status?: string; password?: string; createdAt?: string }> }>(`/api/instances/${encodeURIComponent(instanceId)}/users`, { cache: 'no-store' });
+        if (active) setUsers((userResponse.users || []).map((user) => ({ ...user, createdAt: user.createdAt || '' })));
       })
-      .catch(() => { if (active) setError('This database could not be loaded.'); });
+      .catch((requestError: unknown) => {
+        if (active) setError(apiErrorMessage(requestError, 'This database could not be loaded.'));
+      });
     return () => { active = false; };
   }, [id]);
 
@@ -85,7 +87,7 @@ export default function InstanceDetailsContent({ id }: { id: string }) {
     <DatabaseCredentials key={dbData.id} db={dbData} />
     <InstanceMetrics instanceId={instanceId} status={instance.status} />
     <DatabaseMigration />
-    <DatabaseUsersManager instanceId={instanceId} initialUsers={users} instanceStatus={instance.status} isFreeShared={instance.planId === 'free'} primaryUsername={instance.username} />
+    <DatabaseUsersManager instanceId={instanceId} initialUsers={users} instanceStatus={instance.status} isFreeShared={instance.planId === 'free'} />
     {instance.status !== 'TERMINATED' && instance.status !== 'DELETED' ? <div className="card space-y-4 border-2 border-[var(--border)] p-6"><h2 className="text-sm font-bold uppercase tracking-wider">Danger Zone</h2><p className="text-xs text-[var(--text-secondary)]">Terminating this database stops usage accumulation and erases stored documents.</p><CancelInstanceModal instanceId={instanceId} instanceName={instance.name} /></div> : null}
   </div>;
 }
